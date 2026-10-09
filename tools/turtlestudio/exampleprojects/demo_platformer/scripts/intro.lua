@@ -28,7 +28,7 @@ function _update(dt)
     restart_scene()
     return
   end
-  if btnp(4) or btnp(5) or btnp(6) or btnp(7) then
+  if btnp(BTN_START) then
     goto_scene("Lvl_1")
   end
 end

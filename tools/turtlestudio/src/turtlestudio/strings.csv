@@ -452,3 +452,79 @@ scene.hud_scaffold_tooltip,"Crea (o abre) una capa GUI que rellena esta franja H
 scene.hud_scaffold_title,Capa HUD,HUD layer
 scene.hud_scaffold_zero_border,"Antes de crear la capa poner el borde {side} en un valor mayor a 0.","Set the {side} border to a value greater than 0 before creating the layer."
 scene.hud_scaffold_created,"Capa {stem} creada.","Layer {stem} created."
+mainwindow.tab_dialogues,Diálogos,Dialogues
+mainwindow.section_dialogues,Diálogos,Dialogues
+dialogue.new_file,Nuevo diálogo…,New dialogue…
+dialogue.delete_file,Borrar diálogo,Delete dialogue
+dialogue.lines,Líneas:,Lines:
+dialogue.line_add,+ Línea,+ Line
+dialogue.line_remove,− Línea,− Line
+dialogue.move_up,Subir ↑,Move ↑
+dialogue.move_down,Bajar ↓,Move ↓
+dialogue.save,Guardar diálogo,Save dialogue
+dialogue.no_project,Sin proyecto abierto,No project open
+dialogue.file_count,{n} archivo(s) en {dir}/,{n} file(s) in {dir}/
+dialogue.saved,Guardado {rel},Saved {rel}
+dialogue.unsaved_switch,¿Guardar los cambios del diálogo actual antes de cambiar?,Save changes to the current dialogue before switching?
+dialogue.load_error_title,Cargar diálogo,Load dialogue
+dialogue.load_error,No se pudo leer {name}: {error},Could not read {name}: {error}
+dialogue.new_title,Nuevo diálogo,New dialogue
+dialogue.new_name_label,Nombre del archivo (sin .json):,File name (without .json):
+dialogue.open_project_first,Abre un proyecto primero.,Open a project first.
+dialogue.invalid_name,"'{name}' no es válido: debe empezar con letra y usar solo letras, dígitos, _ o - (máx. 64).","'{name}' is not valid: it must start with a letter and use only letters, digits, _ or - (max 64)."
+dialogue.already_exists,{name} ya existe.,{name} already exists.
+dialogue.delete_title,Borrar diálogo,Delete dialogue
+dialogue.delete_confirm,¿Borrar {name} del proyecto? No se puede deshacer.,Delete {name} from the project? This cannot be undone.
+dialogue.delete_error,No se pudo borrar {name}: {error},Could not delete {name}: {error}
+dialogue.no_speaker,(sin hablante),(no speaker)
+dialogue.options_count,{n} opción(es),{n} option(s)
+dialogue.speaker,Hablante:,Speaker:
+dialogue.icon,Icono:,Icon:
+dialogue.icon_placeholder,"opcional: id de sprite, p. ej. robot1_icon","optional sprite id, e.g. robot1_icon"
+dialogue.line_id,Id de línea:,Line id:
+dialogue.line_id_placeholder,opcional: permite que jumpdialog salte a esta línea,optional — lets jumpdialog target this line
+dialogue.text_group,Texto,Text
+dialogue.translation_key,Clave de traducción:,Translation key:
+dialogue.key_placeholder,vacío = texto literal,empty = literal text
+dialogue.key_file_placeholder,(sin CSV: texto literal),(no CSV — literal text)
+dialogue.key_file_tooltip,Archivo translations/*.csv donde vive la fila de esta clave,The translations/*.csv file this key's row lives in
+dialogue.language,Idioma:,Language:
+dialogue.content_placeholder,"Contenido: con clave, edita la celda del CSV para el idioma elegido; sin clave, es el texto literal de la línea.","Content — with a key set, this edits that key's CSV cell for the selected language; with no key, it's the line's literal text."
+dialogue.line_action_group,Acción de la línea,Line action
+dialogue.options_group,Opciones (ramificación),Options (branching)
+dialogue.option_text,Texto de la opción,Option text
+dialogue.option_text_tooltip,Texto literal o [t[clave]] de translations/*.csv,Literal text or a [t[key]] from translations/*.csv
+dialogue.option_default_text,Opción,Option
+dialogue.option_add,+ Opción,+ Option
+dialogue.option_remove,− Opción,− Option
+dialogue.option_edit_action,Editar acción…,Edit action…
+dialogue.edit_option_action_title,Acción de la opción,Option action
+dialogue.edit_case_action_title,Acción del caso,Case action
+dialogue.edit_default_action_title,Acción por defecto,Default action
+dialogue.action,Acción,Action
+dialogue.action_type,Tipo de acción:,Action type:
+dialogue.no_action,(sin acción),(no action)
+dialogue.action_none_hint,Sin acción.,No action.
+dialogue.finish_hint,Termina el diálogo inmediatamente.,Ends the dialogue immediately.
+dialogue.unknown_action_type,Tipo de acción desconocido '{type}': se conserva tal cual.,Unsupported action type '{type}' — kept as-is.
+dialogue.variable,Variable:,Variable:
+dialogue.var_placeholder,clave de state_* (máx. 31 caracteres),state_* key (max 31 chars)
+dialogue.value,Valor:,Value:
+dialogue.value_placeholder,entero o true/false,integer or true/false
+dialogue.function,Función:,Function:
+dialogue.args,Argumentos:,Args:
+dialogue.arg_kind,Tipo,Kind
+dialogue.arg_value,Valor,Value
+dialogue.arg_add,+ Arg,+ Arg
+dialogue.arg_remove,− Arg,− Arg
+dialogue.jump_placeholder,id de la línea destino en este diálogo,target line id in this dialogue
+dialogue.dialogue_file,Archivo de diálogo:,Dialogue file:
+dialogue.case_value,Valor del caso,Case value
+dialogue.case_op,Op,Op
+dialogue.case_threshold,Umbral,Threshold
+dialogue.case_add,+ Caso,+ Case
+dialogue.case_remove,− Caso,− Case
+dialogue.case_edit_action,Editar acción del caso…,Edit case action…
+dialogue.cases_order_hint,Se evalúan de arriba a abajo: gana el primer caso que cumpla.,Evaluated top to bottom — first matching case wins.
+dialogue.default_group,Por defecto (ningún caso cumple),Default (no case matches)
+dialogue.default_edit,Editar acción por defecto…,Edit default action…

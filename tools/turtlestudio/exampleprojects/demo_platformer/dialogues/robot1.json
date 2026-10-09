@@ -1,0 +1,80 @@
+{
+  "lines": [
+    {
+      "speaker": "Robot1",
+      "text": "[t[r1_d1]]"
+    },
+    {
+      "speaker": "Robot1",
+      "text": "[t[r1_d2]]"
+    },
+    {
+      "speaker": "Robot1",
+      "text": "[t[r1_d3]]"
+    },
+    {
+      "speaker": "Robot1",
+      "text": "[t[r1_d4]]"
+    },
+    {
+      "speaker": "Robot1",
+      "text": "[t[r1_d5]]"
+    },
+    {
+      "speaker": "mechaturtle",
+      "text": "",
+      "options": [
+        {
+          "text": "[t[textyes]]",
+          "action": true,
+          "type": "jumpdialog",
+          "action_content": {
+            "id": "yesmessage"
+          }
+        },
+        {
+          "text": "[t[textno]]",
+          "action": true,
+          "type": "jumpdialog",
+          "action_content": {
+            "id": "nomessage"
+          }
+        }
+      ]
+    },
+    {
+      "speaker": "Robot1",
+      "text": "[t[r1_d8]]",
+      "id": "yesmessage",
+      "action": true,
+      "type": "var_set",
+      "action_content": {
+        "var": "send_message_r3",
+        "value": true
+      }
+    },
+    {
+      "speaker": "Robot1",
+      "text": "[t[r1_d6]]"
+    },
+    {
+      "speaker": "Robot1",
+      "text": "[t[r1_d7]]",
+      "action": true,
+      "type": "jumpdialog",
+      "action_content": {
+        "id": "endmessage"
+      }
+    },
+    {
+      "speaker": "Robot1",
+      "text": "[t[r1_d9]]",
+      "id": "nomessage"
+    },
+    {
+      "speaker": "Robot1",
+      "text": "[t[r1_d10]]",
+      "id": "endmessage"
+    }
+  ]
+}

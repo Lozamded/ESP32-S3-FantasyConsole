@@ -58,6 +58,7 @@ STANDARD_SUBDIRS: tuple[str, ...] = (
     "backgrounds",
     "tiles",
     "guilayers",
+    "dialogues",
     "audio/json",
     "audio/effects",
     "audio/music",
