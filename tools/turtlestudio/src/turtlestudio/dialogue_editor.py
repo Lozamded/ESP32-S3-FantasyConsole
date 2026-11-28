@@ -749,6 +749,15 @@ class DialogueLinePanel(QWidget):
         self.field_text_key.setCurrentText(current)
         self.field_text_key.blockSignals(False)
 
+    def reload_key_content(self) -> None:
+        """Re-read the current key's row (file, languages, text) after the CSVs
+        were edited elsewhere, e.g. in the Translations tab."""
+        self.flush_pending_content()
+        self._key_target_cache = {}
+        self.refresh_known_keys()
+        if self._last_applied_key:
+            self._apply_key(self._last_applied_key)
+
     def set_dialogue_choices(self, paths: list[str]) -> None:
         self.action_editor.set_dialogue_choices(paths)
         self.options_editor.set_dialogue_choices(paths)
@@ -1006,6 +1015,9 @@ class DialogueEditorWidget(QWidget):
         leaving this tab via the workspace tab bar, which bypasses this widget's
         own line/file-switch flush points."""
         self.line_panel.flush_pending_content()
+
+    def reload_translations(self) -> None:
+        self.line_panel.reload_key_content()
 
     def refresh(self) -> None:
         dialogues_dir = self.project_root / DIALOGUES_DIR

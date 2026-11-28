@@ -528,3 +528,50 @@ dialogue.case_edit_action,Editar acción del caso…,Edit case action…
 dialogue.cases_order_hint,Se evalúan de arriba a abajo: gana el primer caso que cumpla.,Evaluated top to bottom — first matching case wins.
 dialogue.default_group,Por defecto (ningún caso cumple),Default (no case matches)
 dialogue.default_edit,Editar acción por defecto…,Edit default action…
+mainwindow.tab_translations,Traducciones,Translations
+mainwindow.section_translations,Traducciones,Translations
+translation.new_file,Nuevo CSV…,New CSV…
+translation.delete_file,Borrar CSV,Delete CSV
+translation.key_add,+ Clave,+ Key
+translation.key_remove,− Clave,− Key
+translation.language_add,+ Idioma,+ Language
+translation.language_remove,− Idioma,− Language
+translation.filter_placeholder,Filtrar claves o texto…,Filter keys or text…
+translation.save,Guardar CSV,Save CSV
+translation.no_project,Sin proyecto abierto,No project open
+translation.file_count,{n} archivo(s) en {dir}/,{n} file(s) in {dir}/
+translation.saved,Guardado {rel},Saved {rel}
+translation.key_column,clave,key
+translation.unsaved_switch,¿Guardar los cambios del CSV actual antes de cambiar?,Save changes to the current CSV before switching?
+translation.bytes,{n} bytes,{n} bytes
+translation.issue_duplicate_key,Clave repetida (ya está en la fila {row}),Duplicate key (already on row {row})
+translation.issue_key_in_other_file,Clave también definida en {file}: al exportar gana el último archivo en orden alfabético,Key also defined in {file} — on export the alphabetically last file wins
+translation.summary_cells,{n} celda(s) con problemas para la consola,{n} cell(s) with console problems
+translation.summary_keys,{n} clave(s) repetida(s),{n} duplicate key(s)
+translation.summary_empty,{n} traducción(es) vacía(s),{n} empty translation(s)
+translation.language_add_title,Añadir idioma,Add language
+translation.language_add_label,"Código de idioma (p. ej. en, es, fr):","Language code (e.g. en, es, fr):"
+translation.language_exists,'{code}' ya existe en este archivo o no es válido.,'{code}' already exists in this file or is not valid.
+translation.language_remove_title,Quitar idioma,Remove language
+translation.language_remove_pick,Selecciona una celda de la columna de idioma a quitar (no 'clave').,Select a cell in the language column to remove (not 'key').
+translation.language_remove_confirm,¿Quitar la columna '{code}' de este archivo? Se borran todas sus traducciones.,Remove the '{code}' column from this file? This deletes every translation for it.
+translation.new_title,Nuevo CSV de traducciones,New translation CSV
+translation.new_name_label,Nombre del archivo (sin .csv):,File name (without .csv):
+translation.open_project_first,Abre un proyecto primero.,Open a project first.
+translation.invalid_name,"'{name}' no es válido: debe empezar con letra y usar solo letras, dígitos, _ o - (máx. 64).","'{name}' is not valid: it must start with a letter and use only letters, digits, _ or - (max 64)."
+translation.already_exists,{name} ya existe.,{name} already exists.
+translation.delete_title,Borrar CSV,Delete CSV
+translation.delete_confirm,¿Borrar {name} del proyecto? No se puede deshacer.,Delete {name} from the project? This cannot be undone.
+translation.delete_error,No se pudo borrar {name}: {error},Could not delete {name}: {error}
+translation.changed_on_disk_title,CSV modificado,CSV changed
+translation.changed_on_disk,{name} cambió en disco desde que se abrió (¿editado desde Diálogos?). ¿Sobrescribir con esta tabla?,{name} changed on disk since it was opened (edited from Dialogues?). Overwrite it with this grid?
+scene.object_links_label,Enlaces,Links
+scene.object_links_add_tooltip,Enlazar esta instancia con otra de la escena (link() en Lua),Link this instance to another one in the scene (link() in Lua)
+scene.object_links_name_placeholder,nombre,name
+scene.object_links_bad_name,"Nombre invalido: letra inicial, luego letras/digitos/_, max 15. No se guarda.","Invalid name: leading letter, then letters/digits/_, max 15. Not saved."
+scene.object_links_self,Una instancia no puede enlazarse a si misma.,An instance can't link to itself.
+scene.object_links_missing,No hay ninguna instancia '{target}' en esta escena.,There is no instance '{target}' in this scene.
+scene.object_links_too_long,El id destino supera {n} caracteres: el firmware no lo encontraria.,The target id is longer than {n} characters: the firmware won't find it.
+scene.link_problem_missing,{id}: el enlace '{name}' apunta a una instancia que no existe,{id}: link '{name}' points to an instance that doesn't exist
+scene.link_problem_self,{id}: el enlace '{name}' apunta a si misma,{id}: link '{name}' points to itself
+scene.link_problem_too_long,{id}: el destino del enlace '{name}' supera {n} caracteres (el firmware no lo encontraria),{id}: link '{name}' target is longer than {n} characters (the firmware won't find it)

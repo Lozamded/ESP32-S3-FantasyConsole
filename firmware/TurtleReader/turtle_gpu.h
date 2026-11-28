@@ -12,8 +12,10 @@ struct lua_State;
 
 #if TURTLE_USE_DISPLAY
 #include <SPI.h>
+// SPI2 (FSPI): 12/11/13 son sus pines IOMUX directos (SCK/MOSI/MISO), sin pasar por la matriz
+// GPIO. Hace falta para que el panel aguante 80 MHz. La microSD va en SPI3 (TurtleReader.ino).
 #ifndef TURTLE_DISP_SPI_HOST
-#define TURTLE_DISP_SPI_HOST SPI3_HOST
+#define TURTLE_DISP_SPI_HOST SPI2_HOST
 #endif
 #ifndef TURTLE_DISP_PIN_SCK
 #define TURTLE_DISP_PIN_SCK 12
@@ -107,6 +109,24 @@ void turtle_gpu_blit_indexed_row_banded(int scene_y, const uint8_t* sample_row,
                                         int sample_row_len, int x_offset, bool wrap_x,
                                         uint8_t transparent_index);
 void turtle_gpu_flip(void);
+
+/**
+ * Flip del loop de escena: envia solo lo marcado como sucio este frame (o la pantalla completa
+ * si se pidio con turtle_gpu_request_full_flip: scroll, cls, snapshot). Si no cambio nada, no
+ * envia nada. turtle_gpu_flip() (el `flip()` de la VM ENTRY) mantiene su comportamiento: sin
+ * nada sucio envia la pantalla completa.
+ */
+void turtle_gpu_flip_changed(void);
+
+/**
+ * true si en este frame algo ya reescribio el framebuffer en alguna celda de la grilla sucia
+ * que toque el rect (coords fb, Y-abajo), o si hay un flip completo pendiente. Lo usa
+ * turtle_gui_layer para no repintar capas que nada toco (ROADMAP.md Fase 1).
+ */
+bool turtle_gpu_fb_rect_touched(int x, int y, int w, int h);
+
+/** Framebuffer indexado (164×124, fila 0 arriba), solo lectura. Para tests en host y depuracion. */
+const uint8_t* turtle_gpu_fb_data(void);
 
 /** Origen de camara en espacio escena (esquina inf-izq del viewport). Por defecto (0,0). */
 void turtle_gpu_set_camera(int cam_x, int cam_y);

@@ -67,8 +67,8 @@
     {
       "object": "eneny_snake",
       "id": "eneny_snake_2",
-      "x": 273,
-      "y": 36,
+      "x": 272,
+      "y": 33,
       "tags": [
         "enemy"
       ],
@@ -289,12 +289,12 @@
     },
     {
       "object": "robot",
-      "id": "robot",
+      "id": "robot_1",
       "x": 311,
-      "y": 16,
+      "y": 15,
       "tags": [],
       "visible": true,
-      "z_index": 0
+      "z_index": -1
     },
     {
       "object": "finish_pc",
@@ -662,6 +662,18 @@
       "tags": [],
       "visible": true,
       "z_index": 0
+    },
+    {
+      "object": "dialogue_ballown",
+      "id": "dialogue_balloon_r1",
+      "x": 311,
+      "y": 37,
+      "tags": [],
+      "visible": true,
+      "z_index": 0,
+      "links": {
+        "owner": "robot_1"
+      }
     }
   ],
   "text_labels": [

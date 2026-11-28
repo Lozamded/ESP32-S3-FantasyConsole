@@ -1,0 +1,14 @@
+{
+  "format_version": 1,
+  "kind": "turtlestudio.object",
+  "id": "dialogue_ballown",
+  "name": "dialogue_balloon",
+  "sprite_id": "dialogue_globe",
+  "script": "dialogue_balloon",
+  "animations": [
+    {
+      "name": "default",
+      "sprite_id": "dialogue_globe"
+    }
+  ]
+}

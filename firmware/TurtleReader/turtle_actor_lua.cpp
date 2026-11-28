@@ -272,6 +272,45 @@ static int l_self_id(lua_State* L) {
   return 1;
 }
 
+/** spec/scene-object-links-v0.md: resuelve el id destino a handle (indice + 1) o nil. */
+static int push_link_handle(lua_State* L, bool found, const char* target) {
+  int idx = -1;
+  if (!found || !turtle_scene_find_actor_by_id(target, &idx)) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lua_pushinteger(L, idx + 1);
+  return 1;
+}
+
+/** link(nombre) -> handle del destino del enlace del actor actual, o nil. */
+static int l_link(lua_State* L) {
+  const char* name = luaL_checkstring(L, 1);
+  char target[40];
+  return push_link_handle(L, turtle_scene_actor_link_id(name, target, sizeof target), target);
+}
+
+/** link_id(nombre) -> id destino tal como esta en la escena (exista o no), o nil. */
+static int l_link_id(lua_State* L) {
+  const char* name = luaL_checkstring(L, 1);
+  char target[40];
+  if (!turtle_scene_actor_link_id(name, target, sizeof target)) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lua_pushstring(L, target);
+  return 1;
+}
+
+/** obj_link(handle, nombre) -> handle del destino del enlace de OTRO actor, o nil. */
+static int l_obj_link(lua_State* L) {
+  const int handle = static_cast<int>(luaL_checkinteger(L, 1));
+  const char* name = luaL_checkstring(L, 2);
+  char target[40];
+  return push_link_handle(
+      L, turtle_scene_actor_link_id_at(handle - 1, name, target, sizeof target), target);
+}
+
 /** find_by_id(id) -> handle (entero) o nil si no hay ningun actor con ese id en la escena. */
 static int l_find_by_id(lua_State* L) {
   const char* id = luaL_checkstring(L, 1);
@@ -459,6 +498,12 @@ static void register_api(lua_State* L) {
 
   lua_pushcfunction(L, l_self_id);
   lua_setglobal(L, "self_id");
+  lua_pushcfunction(L, l_link);
+  lua_setglobal(L, "link");
+  lua_pushcfunction(L, l_link_id);
+  lua_setglobal(L, "link_id");
+  lua_pushcfunction(L, l_obj_link);
+  lua_setglobal(L, "obj_link");
 
   lua_pushcfunction(L, l_find_by_id);
   lua_setglobal(L, "find_by_id");
@@ -619,7 +664,13 @@ static int l_spawn(lua_State* L) {
     snprintf(s_script_stem[idx], sizeof s_script_stem[idx], "%s", stem);
     char tag[32];
     snprintf(tag, sizeof tag, "actor %d spawn", idx);
+    // Igual que al cargar la escena: el modulo del actor nuevo corre con EL activo (si no,
+    // spawn_arg() a nivel de modulo leeria las variables del creador). Se restaura el
+    // creador porque spawn() se llama desde su _update, que sigue corriendo.
+    const int creator = turtle_scene_actor_get_lua_target();
+    turtle_scene_actor_set_lua_target(idx);
     const int ref = load_update_ref(stem, tag);
+    turtle_scene_actor_set_lua_target(creator);
     if (ref != LUA_NOREF) {
       s_update_ref[idx] = ref;
     }
@@ -804,11 +855,16 @@ void turtle_actor_lua_bind_actors_from_scene(void) {
     snprintf(s_script_stem[i], sizeof s_script_stem[i], "%s", stem);
     char tag[24];
     snprintf(tag, sizeof tag, "actor %d", i);
+    // El cuerpo del modulo corre con este actor activo, para que prop()/link()/spawn_arg()
+    // a nivel de modulo lean SU instancia (spec/lua/instance-props-v0.md). Antes quedaba
+    // en -1 y prop() devolvia siempre el default.
+    turtle_scene_actor_set_lua_target(i);
     const int ref = load_update_ref(stem, tag);
     if (ref != LUA_NOREF) {
       s_update_ref[i] = ref;
     }
   }
+  turtle_scene_actor_set_lua_target(-1);
 }
 
 void turtle_actor_lua_bind_scene_script(void) {

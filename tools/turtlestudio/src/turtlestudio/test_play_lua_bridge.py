@@ -46,7 +46,8 @@ class PlayLuaBridgeDemo1Tests(unittest.TestCase):
     def test_binds_character_script(self) -> None:
         sess, _data = self._begin_intro_session()
         run_actor_scripts, bridge = plb.make_run_actor_scripts(sess)
-        self.assertIn("character", bridge._update_refs)
+        # Refs indexadas por objeto actor (los actores de spawn() comparten id).
+        self.assertIn(id(sess.actors[0]), bridge._update_refs)
         self.assertEqual(sess.log, [])
 
     def test_gravity_settles_character_on_ground(self) -> None:

@@ -61,6 +61,8 @@ bool turtle_scene_script_stem(char* out, size_t out_cap);
 int turtle_scene_actor_count(void);
 bool turtle_scene_actor_script_stem(int index, char* out, size_t out_cap);
 void turtle_scene_actor_set_lua_target(int index);
+/** Actor Lua activo (indice 0-based, -1 = ninguno), para guardarlo y restaurarlo. */
+int turtle_scene_actor_get_lua_target(void);
 bool turtle_scene_actor_pos(int* x, int* y);
 
 /**
@@ -89,6 +91,12 @@ bool turtle_scene_actor_anim_done(void);
  *  prop_num: extrae un valor numerico (float) de "props"; false si no existe. */
 bool turtle_scene_actor_prop_str(const char* key, char* out, size_t outsz);
 bool turtle_scene_actor_prop_num(const char* key, float* out);
+
+/** spec/scene-object-links-v0.md: id destino del enlace `name` del actor Lua actual
+ *  (link_id) o del actor en `index` 0-based (link_id_at); false si no tiene ese enlace.
+ *  No verifica que el destino exista: eso lo hace turtle_scene_find_actor_by_id. */
+bool turtle_scene_actor_link_id(const char* name, char* out, size_t outsz);
+bool turtle_scene_actor_link_id_at(int index, const char* name, char* out, size_t outsz);
 
 /** Cambia al sprite de la animacion nombrada (loop, velocidad 1). No reinicia si ya esta activa. */
 bool turtle_scene_actor_set_anim(const char* name);

@@ -36,7 +36,7 @@ from turtlestudio.palette_policy import (
     is_transparent_palette_index,
     resolve_palette_color,
 )
-from turtlestudio.project import clamp_world_steps, scene_world_pixel_size
+from turtlestudio.project import _extract_links, _extract_props, clamp_world_steps, scene_world_pixel_size
 from turtlestudio.project_runtime import scene_default_anim_fps, scene_target_fps
 from turtlestudio.scene_camera import (
     CAMERA_MODE_FIXED,
@@ -119,6 +119,12 @@ class ActorRuntimeState:
     tags: tuple[str, ...] = ()
     visible: bool = True
     solid: bool = False
+    # spec/lua/instance-props-v0.md y spec/scene-object-links-v0.md (vacios en actores de spawn).
+    props: dict[str, Any] = field(default_factory=dict)
+    links: dict[str, str] = field(default_factory=dict)
+    # Variables numericas por actor: argumentos de spawn() y actor_set/obj_set. Mismo
+    # almacen que s_spawn_args en turtle_scene.cpp (hasta 8 claves de 23 chars).
+    vars: dict[str, float] = field(default_factory=dict)
     animations: dict[str, str] = field(default_factory=dict)
     script_stem: str | None = None
     grounded: bool = False
@@ -197,6 +203,8 @@ def build_actor_states(
                 object_id=oid,
                 tags=tags,
                 visible=visible,
+                props=_extract_props(p),
+                links=_extract_links(p),
                 solid=solid,
                 x=x,
                 y=y,
@@ -672,6 +680,58 @@ def _crop_world_rgba_to_viewport(
 # ----------------------------------------------------------------------
 
 
+def _wrap_int32(v: int) -> int:
+    """static_cast<int> de un lua_Integer de 64 bits en el ESP32: envuelve a int32."""
+    return ((int(v) + 2**31) % 2**32) - 2**31
+
+
+def _truncate_utf8(text: str, max_bytes: int) -> str:
+    """snprintf a un buffer de C: corta en bytes (puede partir un caracter UTF-8, que se descarta)."""
+    return text.encode("utf-8")[:max_bytes].decode("utf-8", "ignore")
+
+
+class PlayStateStore:
+    """spec/lua/state-v0.md, espejo de turtle_state.cpp: 16 slots (clave, int32) compartidos
+    por ENTRY, escena y actores. Vive en la PlaySession, asi que sobrevive a goto_scene y se
+    reinicia al pulsar Play (= cargar el cartucho, turtle_state_reset)."""
+
+    MAX_SLOTS = 16
+    KEY_MAX = 31
+
+    def __init__(self) -> None:
+        self._slots: list[list] = []  # [clave guardada (max 31 chars), valor]
+
+    def _find(self, key: str) -> list | None:
+        # Busca con la clave COMPLETA contra la guardada (truncada): una clave de mas de 31
+        # chars nunca se encuentra y cada set/add gasta un slot nuevo, igual que en el ESP32.
+        return next((slot for slot in self._slots if slot[0] == key), None)
+
+    def _find_or_alloc(self, key: str) -> list | None:
+        slot = self._find(key)
+        if slot is None and len(self._slots) < self.MAX_SLOTS:
+            slot = [key[: self.KEY_MAX], 0]
+            self._slots.append(slot)
+        return slot
+
+    def set(self, key: str, value: int) -> bool:
+        slot = self._find_or_alloc(key) if key else None
+        if slot is None:
+            return False
+        slot[1] = _wrap_int32(value)
+        return True
+
+    def get(self, key: str) -> int | None:
+        slot = self._find(key) if key else None
+        return None if slot is None else slot[1]
+
+    def add(self, key: str, delta: int) -> int:
+        slot = self._find_or_alloc(key) if key else None
+        if slot is None:
+            return 0
+        slot[1] = _wrap_int32(slot[1] + delta)
+        return slot[1]
+
+
 class PlaySession:
     """Orquesta un scene-begin + N ticks, sin Qt. play_widget.py la maneja con un
     QTimer; play_lua_bridge.py conecta btn/btnp/move/set_anim/etc a esta clase."""
@@ -720,10 +780,55 @@ class PlaySession:
         self.scene_script_stem: str | None = None
         self.log: list[str] = []
         self._active = False
+        # Estado de "cartucho cargado": sobrevive a goto_scene/restart_scene (begin() no lo
+        # toca) y se reinicia con cada PlaySession nueva, como turtle_state_reset() y
+        # s_language_code en el firmware.
+        self.state = PlayStateStore()
+        self.language = "en"
+        self._translations: dict[str, dict[str, str]] | None = None
+        # Id de la escena activa, para restart_scene() (s_active_scene_id en el firmware).
+        self.scene_id: str | None = None
 
     def request_scene_switch(self, scene_id: str) -> None:
         if scene_id:
             self.pending_scene_switch = scene_id
+
+    # -- traducciones (turtle_scene_translate / set_language) --------------------
+
+    def set_language(self, code: str) -> None:
+        if code:
+            self.language = _truncate_utf8(code, 7)
+
+    def translate(self, key: str, out_bytes: int = 127) -> str:
+        """Valor de `key` en el idioma activo, o la propia clave si la clave no existe o su
+        fila no tiene columna para ese idioma. Una celda vacia SI devuelve "" (la columna
+        existe en el bundle). Truncado a out_bytes, como el buffer del firmware."""
+        if self._translations is None:
+            from turtlestudio.build import _load_project_translations
+
+            self._translations = {row["key"]: row for row in _load_project_translations(self.project_root)}
+        if not key:
+            return ""
+        row = self._translations.get(_truncate_utf8(key, 63))
+        if row is None or self.language not in row:
+            return _truncate_utf8(key, out_bytes)
+        return _truncate_utf8(row[self.language], out_bytes)
+
+    def resolve_t_placeholders(self, text: str) -> str:
+        """turtle_scene.cpp resolve_t_placeholders: cada [t[clave]] se reemplaza por su
+        traduccion; resultado y traduccion limitados a 63 bytes (buffers de 64)."""
+        out: list[str] = []
+        i = 0
+        while i < len(text):
+            if text.startswith("[t[", i):
+                close = text.find("]]", i + 3)
+                if close >= 0:
+                    out.append(self.translate(text[i + 3 : close], 63))
+                    i = close + 2
+                    continue
+            out.append(text[i])
+            i += 1
+        return _truncate_utf8("".join(out), 63)
 
     # -- lifecycle --------------------------------------------------
 
@@ -787,7 +892,14 @@ class PlaySession:
         # _static_rgba (quedarian fijas para siempre, igual que el snapshot estatico del
         # firmware) -- se sacan de la lista que se hornea y se dibujan en vivo cada frame en
         # render_rgba(), igual que los actores.
-        text_labels = row.get("text_labels") or []
+        self.scene_id = str(row.get("id", "")) or None
+        # El firmware guarda el texto en char[64] y resuelve [t[clave]] al cargar la escena
+        # (por eso set_lang() necesita recargar la escena para que las etiquetas cambien).
+        text_labels = [
+            dict(lbl, text=self.resolve_t_placeholders(_truncate_utf8(str(lbl.get("text", "")), 63)))
+            if isinstance(lbl, dict) else lbl
+            for lbl in (row.get("text_labels") or [])
+        ]
         static_labels: list[Any] = []
         self._blinking_labels = []
         for lbl in text_labels:

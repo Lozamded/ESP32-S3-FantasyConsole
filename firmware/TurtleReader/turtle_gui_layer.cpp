@@ -177,6 +177,10 @@ struct GuiLayer {
   int16_t z_override;
   bool z_override_set;
   bool visible;
+  // Contenido cambio desde el ultimo paint (texto, valores, sprite, rect, show). Ver
+  // turtle_gui_layer_paint_all: una capa solo se repinta si esto es true o si la escena
+  // reescribio el framebuffer debajo de ella este frame.
+  bool needs_paint;
   int rect_count;
   int label_count;
   int progress_bar_count;
@@ -233,8 +237,9 @@ void queue_erase_rect(int x, int y, int w, int h) {
 }
 
 // Cache de sprites que fallaron al cargar (id no existe en bundle ni SD). El pipeline de
-// turtle_scene NO cachea misses: reintenta el fopen cada vez. Como el pintado de capas GUI
-// corre cada frame, un sprite faltante inundaria Serial y triggerearia SD reads inutiles.
+// turtle_scene NO cachea misses: reintenta el fopen cada vez. Como una capa GUI se puede
+// repintar muchos frames seguidos, un sprite faltante inundaria Serial y triggerearia SD reads
+// inutiles.
 // Este ring buffer (8 slots) hace que se logue UNA vez por id y se short-circuit despues.
 // Se resetea al comenzar cada escena (turtle_gui_layer_begin_scene).
 constexpr int kMissingSpriteCacheSize = 8;
@@ -1150,6 +1155,42 @@ void erase_layer_dynamic_regions(const GuiLayer* ly) {
   }
 }
 
+// Rect englobante (coords fb) de todo lo que una capa ocupa o ocupo en pantalla: su rect, mas
+// el texto de los labels, que no se recorta a la capa y puede sobresalir. Incluye el rect del
+// frame previo (donde estan los pixeles hoy) y, si el contenido cambio, el del texto nuevo.
+// Iconos, barras, tiles y rects ya se recortan al rect de la capa.
+struct FbBox {
+  int x0, y0, x1, y1;
+};
+
+void box_add(FbBox* b, int x, int y, int w, int h) {
+  if (w <= 0 || h <= 0) return;
+  if (x < b->x0) b->x0 = x;
+  if (y < b->y0) b->y0 = y;
+  if (x + w - 1 > b->x1) b->x1 = x + w - 1;
+  if (y + h - 1 > b->y1) b->y1 = y + h - 1;
+}
+
+FbBox layer_footprint(const GuiLayer* ly) {
+  FbBox b = {ly->x, ly->y, ly->x + ly->w - 1, ly->y + ly->h - 1};
+  for (int i = 0; i < ly->label_count; ++i) {
+    const GuiLabel& lbl = ly->labels[i];
+    if (lbl.has_prev_blit) {
+      box_add(&b, lbl.prev_blit_x, lbl.prev_blit_y, lbl.prev_blit_w, lbl.prev_blit_h);
+    }
+    if (!ly->needs_paint || !s_bundle_json || !lbl.font_id[0] || !lbl.text[0]) continue;
+    const int glyph_px = turtle_scene_font_glyph_px(s_bundle_json, s_bundle_json_len, lbl.font_id);
+    const int text_w =
+        turtle_scene_measure_text(s_bundle_json, s_bundle_json_len, lbl.font_id, lbl.text);
+    box_add(&b, ly->x + lbl.x, ly->y + lbl.y, text_w, glyph_px);
+  }
+  return b;
+}
+
+bool boxes_overlap(const FbBox& a, const FbBox& b) {
+  return a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
+}
+
 }  // namespace
 
 void turtle_gui_layer_begin_scene(const char* bundle_json, size_t bundle_json_len) {
@@ -1186,6 +1227,7 @@ void turtle_gui_layer_begin_scene(const char* bundle_json, size_t bundle_json_le
     if (!oe) break;
     GuiLayer* ly = &s_layers[s_layer_count];
     if (parse_one_layer(p, oe, ly)) {
+      ly->needs_paint = true;
       ++s_layer_count;
     } else {
       ++discarded;
@@ -1243,13 +1285,51 @@ void turtle_gui_layer_paint_all(void) {
     }
     order[j + 1] = cur;
   }
-  // Dos fases: primero se borra el contenido dinamico del frame previo de todas las capas,
-  // despues se pintan todas en orden z (ver erase_layer_dynamic_regions).
+  // Que capas repintar. Antes se repintaban todas en cada frame, y en una escena quieta eso
+  // reenviaba ~25k px por SPI (~17 ms) sin que nada cambiara (docs/perf-baseline.md). Ahora una
+  // capa se repinta solo si:
+  //   1. su contenido cambio (needs_paint: setters con valor distinto, show, set_rect), o
+  //   2. la escena ya reescribio el framebuffer debajo de ella este frame (actor que paso por
+  //      encima, rect borrado de otra capa, scroll/flip completo): restore_static_dirty borro
+  //      sus pixeles en esas celdas, o
+  //   3. se solapa con otra capa que se repinta: el borrado de la otra (restaura el fondo
+  //      estatico) o su pintado pisan pixeles de esta. Se propaga hasta que no cambie.
+  // Asi el resultado es identico a "borrar todas, pintar todas en orden z" para el grupo que
+  // cambia, y las capas que nadie toco quedan como estan en el framebuffer.
+  FbBox box[kMaxGuiLayers];
+  bool repaint[kMaxGuiLayers];
+  bool any = false;
   for (int i = 0; i < active; ++i) {
-    erase_layer_dynamic_regions(&s_layers[order[i]]);
+    const GuiLayer* ly = &s_layers[order[i]];
+    box[i] = layer_footprint(ly);
+    repaint[i] = ly->needs_paint ||
+                 turtle_gpu_fb_rect_touched(box[i].x0, box[i].y0, box[i].x1 - box[i].x0 + 1,
+                                            box[i].y1 - box[i].y0 + 1);
+    any = any || repaint[i];
+  }
+  if (!any) return;
+  for (bool grew = true; grew;) {
+    grew = false;
+    for (int i = 0; i < active; ++i) {
+      if (!repaint[i]) continue;
+      for (int j = 0; j < active; ++j) {
+        if (!repaint[j] && boxes_overlap(box[i], box[j])) {
+          repaint[j] = true;
+          grew = true;
+        }
+      }
+    }
+  }
+  // Dos fases: primero se borra el contenido dinamico del frame previo de las capas a
+  // repintar, despues se pintan en orden z (ver erase_layer_dynamic_regions).
+  for (int i = 0; i < active; ++i) {
+    if (repaint[i]) erase_layer_dynamic_regions(&s_layers[order[i]]);
   }
   for (int i = 0; i < active; ++i) {
-    paint_one_layer(&s_layers[order[i]]);
+    if (!repaint[i]) continue;
+    GuiLayer* ly = &s_layers[order[i]];
+    paint_one_layer(ly);
+    ly->needs_paint = false;
   }
 }
 
@@ -1257,6 +1337,9 @@ bool turtle_gui_layer_show(const char* id, bool has_z_override, int z_override) 
   const int idx = find_layer_index(id);
   if (idx < 0) return false;
   GuiLayer* ly = &s_layers[idx];
+  // Mostrar una capa ya visible no la repinta (scripts que llaman show cada frame), salvo que
+  // cambie su z.
+  if (!ly->visible || has_z_override) ly->needs_paint = true;
   ly->visible = true;
   if (has_z_override) {
     ly->z_override_set = true;
@@ -1314,6 +1397,7 @@ bool turtle_gui_layer_set_rect(const char* id, int x, int y, int w, int h) {
   ly->y = static_cast<int16_t>(y);
   ly->w = static_cast<int16_t>(w);
   ly->h = static_cast<int16_t>(h);
+  ly->needs_paint = true;
   return true;
 }
 
@@ -1335,12 +1419,16 @@ bool turtle_gui_layer_set_text(const char* id, const char* label_id, const char*
   if (li < 0) return false;
   GuiLabel& lbl = ly->labels[li];
   if (!str) {
+    if (lbl.text[0]) ly->needs_paint = true;
     lbl.text[0] = '\0';
     return true;
   }
   const size_t maxlen = sizeof lbl.text - 1;
+  // El _hud tipico llama esto cada frame con el mismo valor: solo un texto distinto repinta.
+  if (strncmp(lbl.text, str, maxlen) == 0) return true;
   strncpy(lbl.text, str, maxlen);
   lbl.text[maxlen] = '\0';
+  ly->needs_paint = true;
   return true;
 }
 
@@ -1376,10 +1464,13 @@ bool turtle_gui_layer_set_progress(const char* id, const char* bar_id, int value
   const int bi = find_progress_bar_index(ly, bar_id);
   if (bi < 0) return false;
   GuiProgressBar& bar = ly->progress_bars[bi];
+  const int16_t old_num = bar.value_num;
+  const int16_t old_den = bar.value_den;
   if (has_max) {
     bar.value_den = static_cast<int16_t>(clamp_int(value_den, 1, 32767));
   }
   bar.value_num = static_cast<int16_t>(clamp_int(value_num, -32768, 32767));
+  if (bar.value_num != old_num || bar.value_den != old_den) ly->needs_paint = true;
   return true;
 }
 
@@ -1391,10 +1482,13 @@ bool turtle_gui_layer_set_pips(const char* id, const char* bar_id, int value, bo
   const int bi = find_pip_bar_index(ly, bar_id);
   if (bi < 0) return false;
   GuiPipBar& bar = ly->pip_bars[bi];
+  const int16_t old_value = bar.value;
+  const int16_t old_max = bar.max_value;
   if (has_max) {
     bar.max_value = static_cast<int16_t>(clamp_int(max_value, 1, kMaxPipCount));
   }
   bar.value = static_cast<int16_t>(clamp_int(value, 0, bar.max_value));
+  if (bar.value != old_value || bar.max_value != old_max) ly->needs_paint = true;
   return true;
 }
 
@@ -1408,11 +1502,16 @@ bool turtle_gui_layer_set_sprite(const char* id, const char* icon_id, const char
   GuiSpriteIcon& icon = ly->sprites[ii];
   if (sprite_id && *sprite_id) {
     const size_t maxlen = sizeof icon.sprite_id - 1;
-    strncpy(icon.sprite_id, sprite_id, maxlen);
-    icon.sprite_id[maxlen] = '\0';
+    if (strncmp(icon.sprite_id, sprite_id, maxlen) != 0) {
+      strncpy(icon.sprite_id, sprite_id, maxlen);
+      icon.sprite_id[maxlen] = '\0';
+      ly->needs_paint = true;
+    }
   }
   if (has_frame) {
-    icon.frame_index = static_cast<uint8_t>(clamp_int(frame_index, 0, 255));
+    const uint8_t frame = static_cast<uint8_t>(clamp_int(frame_index, 0, 255));
+    if (frame != icon.frame_index) ly->needs_paint = true;
+    icon.frame_index = frame;
   }
   return true;
 }

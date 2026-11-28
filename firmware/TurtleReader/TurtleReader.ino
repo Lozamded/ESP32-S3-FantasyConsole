@@ -13,6 +13,7 @@
 #include "turtle_gpu.h"
 #include "turtle_gui_layer.h"
 #include "turtle_input.h"
+#include "turtle_perf.h"
 #include "turtle_scene.h"
 #include "turtle_state.h"
 
@@ -22,7 +23,8 @@ extern "C" {
 #include <lualib.h>
 }
 
-// microSD (FSPI). No uses GPIO 33-37 con PSRAM OPI (N16R8).
+// microSD (HSPI = SPI3, por la matriz GPIO; la pantalla usa SPI2 por sus pines IOMUX, ver
+// turtle_gpu.h). No uses GPIO 33-37 con PSRAM OPI (N16R8).
 // 19/20 = USB nativo en muchas placas S3: OK si programas por UART (no USB CDC en 19/20).
 // Pantalla = 8-13, botones = 1, 2, 4-7, 15-18, 39, 40 (ver turtle_gpu.h / turtle_input.h).
 static const int SD_SCK_PIN = 19; //azul
@@ -30,7 +32,7 @@ static const int SD_MISO_PIN = 20; //morado
 static const int SD_MOSI_PIN = 21; //gris
 static const int SD_CS_PIN = 47; //blanco
 
-SPIClass sdSPI(FSPI);
+SPIClass sdSPI(HSPI);
 
 // Declarados aqui (no junto a loadCartRunLua mas abajo) porque l_text/l_text_width
 // (bindings Lua de la VM ENTRY, ver mas abajo) necesitan leer g_bundle.
@@ -510,6 +512,11 @@ static void drawInitialSceneFromBundle(void) {
     if (turtle_scene_begin_runtime(g_bundle.data, g_bundle.len, g_initial_scene)) {
       g_runtime_active = turtle_scene_runtime_active();
       Serial.println("Escena inicial (runtime: fondo estatico + sprites animados).");
+      if (g_runtime_active) {
+        // ROADMAP.md Fase 0, escenario (c): costo de enviar la pantalla completa.
+        turtle_perf_bench_full_flush(20);
+        turtle_perf_scene_begin(g_initial_scene, turtle_scene_actor_count(), turtle_scene_target_fps());
+      }
     } else {
       Serial.println("Aviso: bundle presente pero escena runtime no iniciada.");
     }
@@ -544,6 +551,7 @@ static void handlePendingSceneSwitch(void) {
   if (turtle_scene_begin_runtime(g_bundle.data, g_bundle.len, target)) {
     g_runtime_active = turtle_scene_runtime_active();
     Serial.printf("turtle_scene: cambio de escena a \"%s\"\n", target);
+    turtle_perf_scene_begin(target, turtle_scene_actor_count(), turtle_scene_target_fps());
   } else {
     Serial.printf("turtle_scene: fallo el cambio de escena a \"%s\"\n", target);
   }
@@ -628,8 +636,11 @@ void loop() {
     accum %= frame_ms;
   }
 
+  turtle_perf_frame_begin();
   turtle_input_poll();
   turtle_scene_runtime_tick(frame_ms);
   handlePendingSceneSwitch();
-  turtle_gpu_flip();
+  // Solo lo que cambio: una escena quieta no envia nada al panel (ver turtle_gpu.h).
+  turtle_gpu_flip_changed();
+  turtle_perf_frame_end();
 }

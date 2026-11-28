@@ -130,3 +130,62 @@ def apply_key_values(csv_path: Path, edits: dict[tuple[str, str], str]) -> None:
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     with csv_path.open("w", encoding="utf-8", newline="") as f:
         csv.writer(f, lineterminator="\n").writerows(rows)
+
+
+# turtle_scene.cpp resolves a [t[key]] into a char[64] buffer (63 bytes + nul);
+# longer values are cut off on the console. UTF-8 bytes, so accents count double.
+TRANSLATION_MAX_BYTES = 63
+
+
+def project_font_charset(project_root: Path) -> set[str] | None:
+    """Union of every project font's charset, or None when the project has no fonts
+    (nothing to check against)."""
+    from turtlestudio.fonts import list_font_json_stems, read_font_file
+
+    chars: set[str] = set()
+    found = False
+    for stem in list_font_json_stems(project_root):
+        try:
+            data = read_font_file(project_root, stem)
+        except (OSError, ValueError):
+            continue
+        found = True
+        chars.update(str(data.get("charset", "")))
+    return chars if found else None
+
+
+def cell_issues(value: str, charset: set[str] | None) -> list[str]:
+    """Console-side problems with one translated value: too long for the firmware
+    buffer, or characters no project font has a glyph for."""
+    issues: list[str] = []
+    size = len(value.encode("utf-8"))
+    if size > TRANSLATION_MAX_BYTES:
+        issues.append(f"{size} bytes > {TRANSLATION_MAX_BYTES} (cut off on the console)")
+    if charset is not None:
+        missing = sorted({ch for ch in value if ch not in charset and ch not in "\n"})
+        if missing:
+            issues.append("no glyph for: " + " ".join(repr(ch) for ch in missing))
+    return issues
+
+
+def read_table(path: Path) -> tuple[list[str], list[list[str]]]:
+    """(languages, rows) of one CSV; each row is [key, value per language], padded."""
+    rows = _read_rows(path)
+    if not rows:
+        return [], []
+    languages = [code.strip() for code in rows[0][1:] if code.strip()]
+    table = []
+    for row in rows[1:]:
+        if not row or not row[0].strip():
+            continue
+        values = [(row[i + 1].strip() if i + 1 < len(row) else "") for i in range(len(languages))]
+        table.append([row[0].strip(), *values])
+    return languages, table
+
+
+def write_table(path: Path, languages: list[str], rows: list[list[str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(["key", *languages])
+        writer.writerows(rows)

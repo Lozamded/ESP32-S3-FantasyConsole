@@ -4,7 +4,7 @@ cls(1)
 flip()
 
 state_set("lifes", 4)  -- inicializa vidas al arrancar el cartucho (una sola vez)
-state_set("send_message_r3",false) --inicializar posible mensaje al robot3
+state_set("send_message_r3", 0)  -- inicializar posible mensaje al robot3 (0/1: state_* solo guarda enteros)
 
 local BTN_START = 8  -- spec/input-v0.md
 

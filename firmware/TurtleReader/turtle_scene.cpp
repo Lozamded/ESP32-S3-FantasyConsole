@@ -1,4 +1,5 @@
 #include "turtle_scene.h"
+#include "turtle_perf.h"
 
 #include "turtle_actor_lua.h"
 #include "turtle_asset_bin.h"
@@ -19,7 +20,16 @@
 #if defined(ESP32) || defined(ESP_PLATFORM)
 #include <esp_heap_caps.h>
 #include <esp_attr.h>
+// Core 4.x (ESP-IDF 6) quito EXT_RAM_ATTR; EXT_RAM_BSS_ATTR es su reemplazo (existe desde IDF 5).
+// Ojo: ambos quedan vacios salvo con CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY, que el core de
+// Arduino no habilita: estos arrays van a DRAM interna con cualquiera de los dos cores.
+#if defined(EXT_RAM_BSS_ATTR)
+#define TURTLE_BSS_PSRAM EXT_RAM_BSS_ATTR
+#elif defined(EXT_RAM_ATTR)
 #define TURTLE_BSS_PSRAM EXT_RAM_ATTR
+#else
+#define TURTLE_BSS_PSRAM
+#endif
 #else
 #define TURTLE_BSS_PSRAM
 #endif
@@ -251,6 +261,10 @@ static uint8_t (*s_tile_cells)[kMaxTileRows][kMaxTileCols] = nullptr;
 // anonimo (ver comentario de s_tile_cells), por eso va en PSRAM via heap_caps_malloc.
 constexpr int kPropsBufSize = 256;
 static char (*s_props_store)[kPropsBufSize] = nullptr;
+// spec/scene-object-links-v0.md: JSON crudo de "links" por placement ({nombre: id destino}),
+// mismo esquema que s_props_store. Un "links" que no entra se descarta entero (queda "{}").
+constexpr int kLinksBufSize = 256;
+static char (*s_links_store)[kLinksBufSize] = nullptr;
 TURTLE_BSS_PSRAM static TurtleTileset s_tileset_draw;
 TURTLE_BSS_PSRAM static SceneActor s_actors[kMaxPlacements];
 static int s_actor_count = 0;
@@ -3602,6 +3616,32 @@ static bool parse_placements(const char* scene_start, const char* scene_end, Pla
         }
       }
     }
+    // spec/scene-object-links-v0.md: "links" como JSON crudo en s_links_store[n].
+    if (s_links_store) {
+      s_links_store[n][0] = '{'; s_links_store[n][1] = '}'; s_links_store[n][2] = '\0';
+      const char* lk = strstr_bounded(ob, oe, "\"links\"");
+      if (lk) {
+        lk += 7;
+        while (lk < oe && *lk != ':') ++lk;
+        if (lk < oe) {
+          ++lk;
+          while (lk < oe && isspace(static_cast<unsigned char>(*lk))) ++lk;
+          if (lk < oe && *lk == '{') {
+            const char* le = json_object_end(lk);
+            if (le) {
+              size_t llen = static_cast<size_t>(le - lk);
+              if (llen < (size_t)(kLinksBufSize - 1)) {
+                memcpy(s_links_store[n], lk, llen);
+                s_links_store[n][llen] = '\0';
+              } else {
+                Serial.printf("turtle_scene: links de \"%s\" demasiado largos, ignorados\n",
+                              out[n].instance_id);
+              }
+            }
+          }
+        }
+      }
+    }
     // spec/scene-object-visibility-v0.md: "visible" opcional, default true si falta.
     out[n].visible = true;
     json_extract_bool_for_key(ob, oe, "visible", &out[n].visible);
@@ -4959,6 +4999,10 @@ static void sort_actors_by_z_index(void) {
     if (s_props_store) {
       memcpy(tmp_props, s_props_store[i], kPropsBufSize);
     }
+    char tmp_links[kLinksBufSize];
+    if (s_links_store) {
+      memcpy(tmp_links, s_links_store[i], kLinksBufSize);
+    }
     int j = i - 1;
     while (j >= 0 && s_placements[j].z_index > tmp_pl.z_index) {
       s_placements[j + 1] = s_placements[j];
@@ -4966,12 +5010,18 @@ static void sort_actors_by_z_index(void) {
       if (s_props_store) {
         memcpy(s_props_store[j + 1], s_props_store[j], kPropsBufSize);
       }
+      if (s_links_store) {
+        memcpy(s_links_store[j + 1], s_links_store[j], kLinksBufSize);
+      }
       --j;
     }
     s_placements[j + 1] = tmp_pl;
     s_actors[j + 1] = tmp_ac;
     if (s_props_store) {
       memcpy(s_props_store[j + 1], tmp_props, kPropsBufSize);
+    }
+    if (s_links_store) {
+      memcpy(s_links_store[j + 1], tmp_links, kLinksBufSize);
     }
   }
 }
@@ -5154,6 +5204,19 @@ bool turtle_scene_begin_runtime(const char* json, size_t json_len, const char* s
       s_props_store[i][0] = '{'; s_props_store[i][1] = '}'; s_props_store[i][2] = '\0';
     }
   }
+  if (!s_links_store) {
+    s_links_store = reinterpret_cast<char (*)[kLinksBufSize]>(
+        heap_caps_malloc((size_t)kMaxPlacements * kLinksBufSize,
+                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!s_links_store) {
+      Serial.println("turtle_scene: sin PSRAM para links_store");
+    }
+  }
+  if (s_links_store) {
+    for (int i = 0; i < kMaxPlacements; ++i) {
+      s_links_store[i][0] = '{'; s_links_store[i][1] = '}'; s_links_store[i][2] = '\0';
+    }
+  }
   if (scene_uses_scrolling()) {
     if (!prepare_world_static_composite(json, json_end, sc_start, sc_end)) {
       Serial.println("turtle_scene: aviso: buffer mundo estatico fallo; reintento por frame");
@@ -5257,19 +5320,31 @@ void turtle_scene_runtime_tick(uint32_t delta_ms) {
     // spec/lua/scene-script-v0.md: la VM de escena tickea ANTES que los actores para que
     // pueda fijar flags/estado globales que los _update de actores lean en el mismo frame
     // (patron "controlador" tradicional). No-op si la escena no declara "script".
+    TPERF_BEGIN(t_lua_scene);
     turtle_actor_lua_tick_scene(delta_ms);
+    TPERF_END(TPERF_LUA_SCENE, t_lua_scene);
+    TPERF_BEGIN(t_lua_act);
     turtle_actor_lua_tick_all(delta_ms);
+    TPERF_END(TPERF_LUA_ACTORS, t_lua_act);
   }
+  TPERF_BEGIN(t_anim);
   tick_actors(delta_ms);
   tick_text_labels(delta_ms);
+  TPERF_END(TPERF_ANIM, t_anim);
+  TPERF_BEGIN(t_draw);
   draw_all_actors();
+  TPERF_END(TPERF_DRAW, t_draw);
   // spec/hud-border-v0.md: _hud(dt) DESPUES del redibujo de actores para que la HUD quede
   // encima si por alguna razon (bug del cart, escenario extremo) un actor se derramara a la
   // region HUD. No-op si el cart no define la funcion; costo cero para escenas sin HUD.
+  TPERF_BEGIN(t_hud);
   turtle_entry_lua_call_hud(delta_ms);
+  TPERF_END(TPERF_HUD, t_hud);
   // spec/gui-layer-v0.md: capas GUI apiladas al final -- si tienen bg opaco cubren HUD y
   // playfield. Sin capas visibles esto es no-op instantaneo.
+  TPERF_BEGIN(t_gui);
   turtle_gui_layer_paint_all();
+  TPERF_END(TPERF_GUI, t_gui);
 }
 
 bool turtle_scene_runtime_active(void) {
@@ -5334,6 +5409,10 @@ bool turtle_scene_actor_script_stem(int index, char* out, size_t out_cap) {
 
 void turtle_scene_actor_set_lua_target(int index) {
   s_lua_actor_target = index;
+}
+
+int turtle_scene_actor_get_lua_target(void) {
+  return s_lua_actor_target;
 }
 
 bool turtle_scene_actor_pos(int* x, int* y) {
@@ -5460,6 +5539,19 @@ bool turtle_scene_actor_prop_str(const char* key, char* out, size_t outsz) {
   const char* p = (s_props_store && s_lua_actor_target >= 0 && s_lua_actor_target < s_actor_count)
       ? s_props_store[s_lua_actor_target] : "{}";
   return json_extract_string_for_key(p, p + strlen(p), key, out, outsz);
+}
+
+bool turtle_scene_actor_link_id_at(int index, const char* name, char* out, size_t outsz) {
+  if (!name || !name[0] || !out || outsz == 0 || !s_links_store || index < 0 ||
+      index >= s_actor_count) {
+    return false;
+  }
+  const char* p = s_links_store[index];
+  return json_extract_string_for_key(p, p + strlen(p), name, out, outsz);
+}
+
+bool turtle_scene_actor_link_id(const char* name, char* out, size_t outsz) {
+  return turtle_scene_actor_link_id_at(s_lua_actor_target, name, out, outsz);
 }
 
 bool turtle_scene_actor_prop_num(const char* key, float* out) {
@@ -5725,6 +5817,10 @@ int turtle_scene_spawn_actor(const char* obj_id, int x, int y) {
   snprintf(pl->obj_id, sizeof pl->obj_id, "%s", obj_id);
   snprintf(pl->instance_id, sizeof pl->instance_id, "%s", obj_id);
   pl->tags[0] = '\0';
+  // spec/scene-object-links-v0.md: los actores de spawn() no tienen enlaces.
+  if (s_links_store) {
+    s_links_store[idx][0] = '{'; s_links_store[idx][1] = '}'; s_links_store[idx][2] = '\0';
+  }
   pl->x = x;
   pl->y = y;
   pl->visible = true;

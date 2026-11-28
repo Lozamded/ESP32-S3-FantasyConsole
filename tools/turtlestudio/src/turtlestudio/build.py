@@ -409,8 +409,15 @@ def collect_studio_bundle_files(
 
     # Incrustar colores de paleta por escena; el firmware los aplica en turtle_scene_begin_runtime.
     enhanced_scenes: list[dict[str, Any]] = []
+    from turtlestudio.project import scene_link_problems
+
     for _row in scenes:
         if isinstance(_row, dict):
+            # spec/scene-object-links-v0.md: enlaces rotos avisan pero no abortan el export.
+            for _iid, _name, _reason in scene_link_problems(_row.get("objects") or []):
+                warnings.warn(
+                    f"Escena {_row.get('id', '?')!r}: enlace {_iid}.{_name} roto ({_reason})"
+                )
             _pal_rel = str(_row.get("palette", "")).strip()
             if _pal_rel:
                 _pal_path = (root / _pal_rel).resolve()

@@ -27,6 +27,7 @@ class TabKind(str, Enum):
     FONT_EDITOR = "font_editor"
     GUILAYER_EDITOR = "guilayer_editor"
     DIALOGUE_EDITOR = "dialogue_editor"
+    TRANSLATION_EDITOR = "translation_editor"
     PALETTE_EDITOR = "palette_editor"
     EXPORT = "export"
 
@@ -58,6 +59,7 @@ class WorkspaceTabs(QWidget):
         (TabKind.FONT_EDITOR, "mainwindow.tab_fonts"),
         (TabKind.GUILAYER_EDITOR, "mainwindow.tab_guilayers"),
         (TabKind.DIALOGUE_EDITOR, "mainwindow.tab_dialogues"),
+        (TabKind.TRANSLATION_EDITOR, "mainwindow.tab_translations"),
         (TabKind.PALETTE_EDITOR, "mainwindow.tab_palette"),
         (TabKind.EXPORT, "mainwindow.tab_export"),
     )

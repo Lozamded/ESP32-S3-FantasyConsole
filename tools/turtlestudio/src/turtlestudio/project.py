@@ -59,6 +59,7 @@ STANDARD_SUBDIRS: tuple[str, ...] = (
     "tiles",
     "guilayers",
     "dialogues",
+    "translations",
     "audio/json",
     "audio/effects",
     "audio/music",
@@ -414,6 +415,75 @@ def _extract_props(raw: Any) -> dict[str, Any]:
     return {k: v for k, v in rp.items() if isinstance(k, str) and isinstance(v, (str, int, float, bool))}
 
 
+# spec/scene-object-links-v0.md: enlaces por instancia {nombre: id destino en la misma escena}.
+LINK_NAME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]{0,14}$")
+MAX_LINKS_PER_PLACEMENT = 4
+# El firmware guarda el id de instancia en char instance_id[40]: un id mas largo nunca coincide.
+FIRMWARE_INSTANCE_ID_MAX_LEN = 39
+
+
+def validate_link_name(raw: str) -> str:
+    s = str(raw).strip()
+    if not LINK_NAME_RE.match(s):
+        raise ValueError(f"Nombre de enlace invalido: {raw!r} (letra inicial, letras/digitos/_, max 15)")
+    return s
+
+
+def _extract_links(raw: Any) -> dict[str, str]:
+    """Extrae el dict 'links' de un placement raw: solo nombres validos con destino string no
+    vacio, hasta MAX_LINKS_PER_PLACEMENT. Los destinos NO se validan contra la escena aca (un
+    enlace roto se conserva al guardar, ver scene_link_problems)."""
+    if not isinstance(raw, dict):
+        return {}
+    rl = raw.get("links")
+    if not isinstance(rl, dict):
+        return {}
+    out: dict[str, str] = {}
+    for k, v in rl.items():
+        if not isinstance(k, str) or not isinstance(v, str) or not v.strip():
+            continue
+        if not LINK_NAME_RE.match(k.strip()):
+            continue
+        out[k.strip()] = v.strip()
+        if len(out) >= MAX_LINKS_PER_PLACEMENT:
+            break
+    return out
+
+
+def scene_link_problems(objects: list[Any]) -> list[tuple[str, str, str]]:
+    """(id instancia, nombre enlace, motivo) por cada enlace roto de una escena: destino
+    inexistente, a si misma, o con un id que el firmware trunca. motivo es una clave corta:
+    'missing' | 'self' | 'too_long'."""
+    ids = {str(o.get("id", "")) for o in objects if isinstance(o, dict)}
+    problems: list[tuple[str, str, str]] = []
+    for o in objects:
+        if not isinstance(o, dict):
+            continue
+        iid = str(o.get("id", ""))
+        for name, target in _extract_links(o).items():
+            if target == iid:
+                problems.append((iid, name, "self"))
+            elif target not in ids:
+                problems.append((iid, name, "missing"))
+            elif len(target) > FIRMWARE_INSTANCE_ID_MAX_LEN:
+                problems.append((iid, name, "too_long"))
+    return problems
+
+
+def rename_link_targets(objects: list[Any], old_id: str, new_id: str) -> int:
+    """Reescribe en sitio todo enlace que apunte a old_id para que apunte a new_id.
+    Devuelve cuantos enlaces cambio."""
+    changed = 0
+    for o in objects:
+        if not isinstance(o, dict) or not isinstance(o.get("links"), dict):
+            continue
+        for name, target in list(o["links"].items()):
+            if target == old_id:
+                o["links"][name] = new_id
+                changed += 1
+    return changed
+
+
 def normalize_scene_objects_for_save(
     root: Path,
     scene_palette_rel: str,
@@ -450,6 +520,9 @@ def normalize_scene_objects_for_save(
         props = _extract_props(raw_by_id.get(p.id))
         if props:
             entry["props"] = props
+        links = _extract_links(raw_by_id.get(p.id))
+        if links:
+            entry["links"] = links
         out.append(entry)
     return out
 

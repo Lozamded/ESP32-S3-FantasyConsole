@@ -80,7 +80,10 @@ from turtlestudio.palette_policy import (
 )
 from turtlestudio.project import (
     DEFAULT_INITIAL_SCENE_ID,
+    FIRMWARE_INSTANCE_ID_MAX_LEN,
+    LINK_NAME_RE,
     MANIFEST_NAME,
+    MAX_LINKS_PER_PLACEMENT,
     MAX_TAGS_PER_PLACEMENT,
     SCENE_PIXEL_H,
     SCENE_PIXEL_W,
@@ -93,11 +96,14 @@ from turtlestudio.project import (
     clamp_world_steps,
     ensure_scene_script_file,
     manifest_path,
+    _extract_links,
     next_unique_placement_id,
     parse_background_layers,
     parse_scene_objects_raw,
     parse_scene_text_labels_raw,
     parse_viewport_from_manifest,
+    rename_link_targets,
+    scene_link_problems,
     save_project,
     scene_world_pixel_size,
     validate_object_tags,
@@ -604,6 +610,159 @@ class _PropsWidget(QWidget):
             self.changed.emit()
 
 
+class _LinksWidget(QWidget):
+    """spec/scene-object-links-v0.md: filas [nombre] -> [instancia destino] con + / - por fila.
+    El destino es un combo editable con los ids de las demas instancias de la escena; un destino
+    que no existe (o que el firmware truncaria) se pinta en naranja con tooltip."""
+
+    changed = pyqtSignal()
+
+    _BROKEN_STYLE = "QComboBox { color: #e8590c; }"
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._rows: list[tuple[QWidget, QLineEdit, QComboBox]] = []
+        self._targets: list[str] = []
+        self._self_id = ""
+        self._blocking = False
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(2)
+
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.addWidget(QLabel(tr("scene.object_links_label")))
+        header.addStretch()
+        self.btn_add = QPushButton("+")
+        self.btn_add.setFixedSize(22, 22)
+        self.btn_add.setToolTip(tr("scene.object_links_add_tooltip"))
+        self.btn_add.clicked.connect(self._add_row)
+        header.addWidget(self.btn_add)
+        outer.addLayout(header)
+
+        self._rows_layout = QVBoxLayout()
+        self._rows_layout.setContentsMargins(0, 0, 0, 0)
+        self._rows_layout.setSpacing(2)
+        outer.addLayout(self._rows_layout)
+
+    def load(self, links: dict[str, str], self_id: str, other_ids: list[str]) -> None:
+        self._blocking = True
+        self._self_id = self_id
+        self._targets = sorted(other_ids)
+        for row_widget, _n, _t in self._rows:
+            row_widget.setParent(None)  # type: ignore[call-overload]
+            row_widget.deleteLater()
+        self._rows.clear()
+        for name, target in links.items():
+            self._append_row(name, target)
+        self._blocking = False
+        self._update_add_enabled()
+
+    def get_links(self) -> dict[str, str]:
+        result: dict[str, str] = {}
+        for _w, name_ed, target_cb in self._rows:
+            name = name_ed.text().strip()
+            target = target_cb.currentText().strip()
+            if name and target and LINK_NAME_RE.match(name) and name not in result:
+                result[name] = target
+        return result
+
+    def _append_row(self, name: str = "", target: str = "") -> None:
+        row_widget = QWidget()
+        row_layout = QHBoxLayout(row_widget)
+        row_layout.setContentsMargins(0, 0, 0, 0)
+        row_layout.setSpacing(4)
+
+        name_ed = QLineEdit(name)
+        name_ed.setPlaceholderText(tr("scene.object_links_name_placeholder"))
+        name_ed.setMaxLength(15)
+        name_ed.setMinimumWidth(70)
+        target_cb = QComboBox()
+        target_cb.setEditable(True)
+        target_cb.addItems(self._targets)
+        target_cb.setCurrentText(target)
+        btn_del = QPushButton("−")
+        btn_del.setFixedSize(22, 22)
+
+        row_layout.addWidget(name_ed, 2)
+        row_layout.addWidget(QLabel("→"))
+        row_layout.addWidget(target_cb, 3)
+        row_layout.addWidget(btn_del)
+        self._rows.append((row_widget, name_ed, target_cb))
+        self._rows_layout.addWidget(row_widget)
+        self._style_row(name_ed, target_cb)
+
+        name_ed.editingFinished.connect(lambda: self._on_edited(name_ed, target_cb))
+        target_cb.currentTextChanged.connect(lambda _t: self._on_edited(name_ed, target_cb))
+        btn_del.clicked.connect(lambda: self._remove_row(row_widget))
+
+    def _style_row(self, name_ed: QLineEdit, target_cb: QComboBox) -> None:
+        name = name_ed.text().strip()
+        target = target_cb.currentText().strip()
+        name_ed.setStyleSheet("" if not name or LINK_NAME_RE.match(name) else "QLineEdit { color: #e8590c; }")
+        name_ed.setToolTip("" if not name or LINK_NAME_RE.match(name) else tr("scene.object_links_bad_name"))
+        problem = ""
+        if target:
+            if target == self._self_id:
+                problem = tr("scene.object_links_self")
+            elif target not in self._targets:
+                problem = tr("scene.object_links_missing", target=target)
+            elif len(target) > FIRMWARE_INSTANCE_ID_MAX_LEN:
+                problem = tr("scene.object_links_too_long", n=FIRMWARE_INSTANCE_ID_MAX_LEN)
+        target_cb.setStyleSheet(self._BROKEN_STYLE if problem else "")
+        target_cb.setToolTip(problem)
+
+    def _add_row(self) -> None:
+        if len(self._rows) >= MAX_LINKS_PER_PLACEMENT:
+            return
+        default_name = "owner" if not any(n.text().strip() == "owner" for _w, n, _t in self._rows) else ""
+        self._append_row(default_name, "")
+        self._update_add_enabled()
+        # Sin destino todavia: no cambia los datos guardados hasta que se elija uno.
+
+    def _remove_row(self, row_widget: QWidget) -> None:
+        self._rows = [r for r in self._rows if r[0] is not row_widget]
+        row_widget.setParent(None)  # type: ignore[call-overload]
+        row_widget.deleteLater()
+        self._update_add_enabled()
+        if not self._blocking:
+            self.changed.emit()
+
+    def _on_edited(self, name_ed: QLineEdit, target_cb: QComboBox) -> None:
+        self._style_row(name_ed, target_cb)
+        if not self._blocking:
+            self.changed.emit()
+
+    def _update_add_enabled(self) -> None:
+        self.btn_add.setEnabled(len(self._rows) < MAX_LINKS_PER_PLACEMENT)
+
+
+def _draw_dashed_line_on_rgba(
+    rgba: list[float], fw: int, fh: int, sx0: int, sy0: int, sx1: int, sy1: int, r: float, g: float, b: float
+) -> None:
+    """Linea punteada 1px (3 on / 2 off) entre dos puntos en espacio escena (Y hacia arriba)."""
+    dx, dy = abs(sx1 - sx0), -abs(sy1 - sy0)
+    stx = 1 if sx0 < sx1 else -1
+    sty = 1 if sy0 < sy1 else -1
+    err = dx + dy
+    x, y, step = sx0, sy0, 0
+    while True:
+        if step % 5 < 3 and 0 <= x < fw and 0 <= y < fh:
+            i = (((fh - 1) - y) * fw + x) * 4
+            rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3] = r, g, b, 1.0
+        if x == sx1 and y == sy1:
+            break
+        e2 = 2 * err
+        if e2 >= dy:
+            err += dy
+            x += stx
+        if e2 <= dx:
+            err += dx
+            y += sty
+        step += 1
+
+
 def _paint_scene_objects(
     rgba: list[float], fw: int, fh: int, project_root: Path, placements: list[dict[str, Any]]
 ) -> None:
@@ -763,6 +922,17 @@ def render_scene_rgba(
                     _draw_rect_outline_on_rgba(
                         rgba, fw, fh, sbx, sby, int(sel_info["pw"]), int(sel_info["ph"]), *_SELECTION_FRAME_RGB
                     )
+                    # spec/scene-object-links-v0.md: linea punteada a cada destino de sus enlaces.
+                    by_id = {str(o.get("id", "")): o for o in placements if isinstance(o, dict)}
+                    for target in _extract_links(sel).values():
+                        dst = by_id.get(target)
+                        if dst is None or dst is sel:
+                            continue
+                        try:
+                            tx, ty = int(dst.get("x", 0)), int(dst.get("y", 0))
+                        except (TypeError, ValueError):
+                            continue
+                        _draw_dashed_line_on_rgba(rgba, fw, fh, sel_sx, sel_sy, tx, ty, *_SELECTION_FRAME_RGB)
 
     return rgba, fw, fh
 
@@ -1211,6 +1381,9 @@ def _normalize_row(
             rp = raw_ro.get("props")
             if isinstance(rp, dict) and rp:
                 entry["props"] = {k: v for k, v in rp.items() if isinstance(k, str) and isinstance(v, (str, int, float, bool))}
+            links = _extract_links(raw_ro)
+            if links:
+                entry["links"] = links
         norm_objs.append(entry)
     r["objects"] = norm_objs
     labels = parse_scene_text_labels_raw(r.get("text_labels"), world_w=ww, world_h=wh)
@@ -1762,6 +1935,12 @@ class SceneEditorWidget(QWidget):
         self.list_objects.itemChanged.connect(self._on_object_visibility_changed)
         layout.addWidget(self.list_objects)
 
+        self.lbl_link_problems = QLabel()
+        self.lbl_link_problems.setStyleSheet("color: #e8590c; font-size: 11px;")
+        self.lbl_link_problems.setWordWrap(True)
+        self.lbl_link_problems.setVisible(False)
+        layout.addWidget(self.lbl_link_problems)
+
         id_row = QHBoxLayout()
         id_row.addWidget(QLabel(tr("scene.object_id_label")))
         self.edit_object_id = QLineEdit()
@@ -1783,6 +1962,10 @@ class SceneEditorWidget(QWidget):
         self.props_widget = _PropsWidget()
         self.props_widget.changed.connect(self._on_object_props_edited)
         layout.addWidget(self.props_widget)
+
+        self.links_widget = _LinksWidget()
+        self.links_widget.changed.connect(self._on_object_links_edited)
+        layout.addWidget(self.links_widget)
 
         pos_row = QHBoxLayout()
         pos_row.addWidget(QLabel(tr("scene.x_label")))
@@ -2235,6 +2418,16 @@ class SceneEditorWidget(QWidget):
             item.setCheckState(Qt.CheckState.Checked if p.get("visible", True) else Qt.CheckState.Unchecked)
             self.list_objects.addItem(item)
         self.list_objects.blockSignals(False)
+        self._refresh_link_problems(row)
+
+    def _refresh_link_problems(self, row: dict[str, Any]) -> None:
+        problems = scene_link_problems(row.get("objects") or [])
+        lines = [
+            tr(f"scene.link_problem_{reason}", id=iid, name=name, n=FIRMWARE_INSTANCE_ID_MAX_LEN)
+            for iid, name, reason in problems
+        ]
+        self.lbl_link_problems.setText("\n".join("⚠ " + line for line in lines))
+        self.lbl_link_problems.setVisible(bool(lines))
 
     def _refresh_label_font_combo(self) -> None:
         current = self.combo_label_font.currentText()
@@ -3201,6 +3394,7 @@ class SceneEditorWidget(QWidget):
             self.edit_object_tags.setText(", ".join(tags))
             self.edit_object_tags.blockSignals(False)
             self.props_widget.load(p.get("props") or {})
+            self._load_links_widget(objs, index)
         self._refresh_canvas()
 
     def _on_object_xy_changed(self, _value: int) -> None:
@@ -3250,7 +3444,13 @@ class SceneEditorWidget(QWidget):
             # (mismo criterio tolerante que _on_label_fields_changed con el id de etiqueta).
             self.edit_object_id.setText(str(objs[idx].get("id", "")))
             return
+        old_id = str(objs[idx].get("id", ""))
         objs[idx]["id"] = iid
+        # spec/scene-object-links-v0.md: renombrar arrastra los enlaces que apuntaban al id viejo.
+        if old_id and old_id != iid:
+            rename_link_targets(objs, old_id, iid)
+            self._load_links_widget(objs, idx)
+            self._refresh_link_problems(row)
         self.list_objects.blockSignals(True)
         self.list_objects.item(idx).setText(self._object_list_item_text(objs[idx]))
         self.list_objects.blockSignals(False)
@@ -3273,6 +3473,31 @@ class SceneEditorWidget(QWidget):
         self.list_objects.item(idx).setText(self._object_list_item_text(objs[idx]))
         self.list_objects.blockSignals(False)
         self._mark_dirty()
+        self._refresh_canvas()
+
+    def _load_links_widget(self, objs: list[Any], index: int) -> None:
+        p = objs[index]
+        self_id = str(p.get("id", ""))
+        others = [str(o.get("id", "")) for i, o in enumerate(objs) if i != index and isinstance(o, dict)]
+        self.links_widget.load(_extract_links(p), self_id, others)
+
+    def _on_object_links_edited(self) -> None:
+        row = self._current_row()
+        if row is None:
+            return
+        idx = self.list_objects.currentRow()
+        objs = row.get("objects") or []
+        if not (0 <= idx < len(objs)):
+            return
+        links = self.links_widget.get_links()
+        if links == _extract_links(objs[idx]):
+            return
+        if links:
+            objs[idx]["links"] = links
+        else:
+            objs[idx].pop("links", None)
+        self._mark_dirty()
+        self._refresh_link_problems(row)
         self._refresh_canvas()
 
     def _on_object_props_edited(self) -> None:

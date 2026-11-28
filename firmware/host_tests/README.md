@@ -39,6 +39,23 @@ This is a real compiler pass — it caught an actual bug during development (a n
 
 ---
 
+## `run_gui_layer_repaint_test.sh` — selective GUI layer repaint
+
+```bash
+./run_gui_layer_repaint_test.sh
+```
+
+Builds the real `turtle_gpu.cpp` (no panel), `turtle_gui_layer.cpp`, `turtle_json.cpp` and the vendored Lua against `arduino_shim/`, with stubbed fonts/sprites (`test_gui_layer_repaint.cpp`). It runs a fixed 29-frame script with a simulated fixed-camera scene (a moving actor, show/hide, text and pip changes, layers that overlap, a label that grows past its layer and shrinks back, a moved layer, a scroll frame) and prints a framebuffer hash per frame, twice:
+
+- `old`: every visible layer is forced to repaint each frame (the behavior before the fix).
+- `new`: selective repaint.
+
+The hashes must match on every frame, and the frames where nothing changes must not leave anything dirty (nothing sent to the panel). Each repaint rule was checked by breaking it on purpose: all 9 such mutations make this test fail.
+
+It does not cover the scrolling path beyond one full-flip frame, the real `draw_all_actors`, or tile/sprite/progress-bar content (stubbed or unused).
+
+---
+
 ## What these tests prove and don't prove
 
 **Prove:** the C++ decode logic is correct against real encoder output, on a host compiler.

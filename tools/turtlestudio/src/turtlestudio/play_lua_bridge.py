@@ -31,7 +31,13 @@ else:
     _IMPORT_ERROR = None
 
 from turtlestudio.palette_policy import PALETTE_SIZE
-from turtlestudio.play_runtime import ActorRuntimeState, PlaySession, move_actor
+from turtlestudio.play_runtime import ActorRuntimeState, PlaySession, _wrap_int32, build_actor_states, move_actor
+
+# Topes del firmware: kMaxActors (turtle_actor_lua.cpp) == kMaxPlacements (turtle_scene.cpp),
+# y kMaxSpawnArgs / kSpawnArgKeyMax (snprintf a char[24] -> 23 chars utiles).
+MAX_ACTORS = 96
+MAX_ACTOR_VARS = 8
+ACTOR_VAR_KEY_MAX = 23
 
 
 def lupa_available() -> bool:
@@ -45,6 +51,75 @@ def lupa_import_error() -> str:
 def _require_lupa() -> None:
     if lupa is None:
         raise RuntimeError(f"lupa no disponible: {lupa_import_error()}")
+
+
+def _lua_type_name(value: Any) -> str:
+    if value is None:
+        return "no value"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, (str, bytes)):
+        return "string"
+    return "table" if hasattr(value, "keys") else type(value).__name__
+
+
+def _check_string(value: Any, argn: int, fname: str) -> str:
+    """luaL_checkstring: acepta strings y numeros (convertidos); otra cosa es error Lua."""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
+    raise TypeError(f"bad argument #{argn} to '{fname}' (string expected, got {_lua_type_name(value)})")
+
+
+def _check_integer(value: Any, argn: int, fname: str) -> int:
+    """luaL_checkinteger: enteros, floats sin parte decimal y strings que los representen."""
+    original = value
+    if isinstance(value, (str, bytes)):
+        try:
+            value = float(value)
+        except ValueError:
+            value = None
+    if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"bad argument #{argn} to '{fname}' (number expected, got {_lua_type_name(original)})")
+    if isinstance(value, float):
+        if not value.is_integer():
+            raise ValueError(f"bad argument #{argn} to '{fname}' (number has no integer representation)")
+        value = int(value)
+    return value
+
+
+def _register_state_and_lang(g: Any, session: PlaySession) -> None:
+    """state_* (turtle_state.cpp) y tr/set_lang/get_lang: los registran tanto la VM ENTRY
+    (TurtleReader.ino) como la de actores/escena (turtle_actor_lua.cpp), con el mismo
+    almacen y el mismo idioma (los de la PlaySession)."""
+
+    def state_set(key: Any, value: Any) -> int:
+        k = _check_string(key, 1, "state_set")
+        v = _wrap_int32(_check_integer(value, 2, "state_set"))
+        session.state.set(k, v)
+        return v
+
+    def state_get(key: Any, *_ignored: Any) -> int | None:
+        # Solo la clave: un 2do argumento (p. ej. state_get("x", 0)) se ignora tambien en
+        # el firmware, y una clave inexistente devuelve nil, no ese "default".
+        return session.state.get(_check_string(key, 1, "state_get"))
+
+    def state_add(key: Any, delta: Any) -> int:
+        return session.state.add(
+            _check_string(key, 1, "state_add"), _wrap_int32(_check_integer(delta, 2, "state_add"))
+        )
+
+    g.state_set = state_set
+    g.state_get = state_get
+    g.state_add = state_add
+    g.tr = lambda key: session.translate(_check_string(key, 1, "tr"))
+    g.set_lang = lambda code: session.set_language(_check_string(code, 1, "set_lang"))
+    g.get_lang = lambda: session.language
 
 
 def _round_half_away_from_zero(v: float) -> int:
@@ -66,7 +141,7 @@ class ActorLuaBridge:
         self.session = session
         self.lua = lupa.LuaRuntime(unpack_returned_tuples=True)  # type: ignore[union-attr]
         self.current_actor: ActorRuntimeState | None = None
-        self._update_refs: dict[str, Any] = {}
+        self._update_refs: dict[int, Any] = {}  # id(actor) -> _update
         # spec/lua/scene-script-v0.md: _update capturada del script de escena, o None.
         # Comparte el mismo lua_State que los actores (mismo trade-off que el firmware
         # -- ver turtle_actor_lua.cpp `s_scene_update_ref`).
@@ -104,6 +179,19 @@ class ActorLuaBridge:
         g.obj_flip_v = self._l_obj_flip_v
         g.obj_visible = self._l_obj_visible
         g.self_id = self._l_self_id
+        g.prop = self._l_prop
+        g.anim_done = self._l_anim_done
+        g.restart_scene = self._l_restart_scene
+        _register_state_and_lang(g, self.session)
+        g.spawn = self._l_spawn
+        g.spawn_arg = self._l_spawn_arg
+        g.actor_set = self._l_actor_set
+        g.actor_get = self._l_actor_get
+        g.obj_set = self._l_obj_set
+        g.obj_get = self._l_obj_get
+        g.link = self._l_link
+        g.link_id = self._l_link_id
+        g.obj_link = self._l_obj_link
 
     # -- puente, firmas verificadas contra turtle_actor_lua.cpp -----------
 
@@ -193,6 +281,19 @@ class ActorLuaBridge:
     def _l_text_width(self, s: Any, font_id: Any) -> int:
         return self.session.measure_text(str(font_id), str(s))
 
+    def _l_anim_done(self) -> bool:
+        # turtle_scene_actor_anim_done: true si la animacion es de un solo ciclo
+        # (play_anim repeat=false) y esta en el ultimo fotograma; sin actor activo, true.
+        a = self.current_actor
+        if a is None:
+            return True
+        return (not a.anim_repeat) and (a.frame_index + 1 >= a.frame_count)
+
+    def _l_restart_scene(self) -> None:
+        # turtle_scene_restart: un goto_scene diferido a la escena activa.
+        if self.session.scene_id:
+            self.session.request_scene_switch(self.session.scene_id)
+
     def _l_goto_scene(self, scene_id: Any) -> None:
         """spec/lua/object-script-v0.md "Cambio de escena": mismo diferido que
         turtle_scene_request_switch en firmware -- solo guarda el pedido, play_widget.py lo
@@ -262,6 +363,123 @@ class ActorLuaBridge:
         a = self.current_actor
         return a.id if a is not None else None
 
+    def _l_prop(self, key: Any, default: Any = None) -> Any:
+        # turtle_actor_lua.cpp l_prop: el TIPO del default decide la lectura (numero -> float,
+        # si no -> string truncado a 63 bytes); sin la clave, devuelve el default tal cual.
+        a = self.current_actor
+        value = a.props.get(str(key)) if a is not None else None
+        if isinstance(default, (int, float)) and not isinstance(default, bool):
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return float(value)
+            try:
+                return float(str(value)) if value is not None else default
+            except ValueError:
+                return default
+        if value is None:
+            return default
+        if isinstance(value, bool):
+            text = "true" if value else "false"
+        else:
+            text = str(value)
+        return text.encode("utf-8")[:63].decode("utf-8", "ignore")
+
+    # -- spawn y variables por actor (turtle_actor_lua.cpp l_spawn / l_spawn_arg / ...) ---
+
+    @staticmethod
+    def _var_set(a: ActorRuntimeState, key: Any, value: Any) -> None:
+        # turtle_scene_spawn_arg_set: clave truncada a 23 chars; si ya existe se pisa, si
+        # la tabla esta llena (8) la clave nueva se ignora en silencio.
+        k = str(key)[:ACTOR_VAR_KEY_MAX]
+        if not k:
+            return
+        if k in a.vars or len(a.vars) < MAX_ACTOR_VARS:
+            a.vars[k] = float(value)
+
+    @staticmethod
+    def _lua_number(value: Any) -> float | None:
+        # lua_isnumber: numeros y strings numericos.
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, (int, float)):
+            return float(value)
+        if isinstance(value, (str, bytes)):
+            try:
+                return float(value)
+            except ValueError:
+                return None
+        return None
+
+    def _l_spawn(self, obj_id: Any, x: Any, y: Any, *args: Any) -> int:
+        """Actor nuevo al final de la lista (id de instancia = id de objeto, sin tags/props/
+        enlaces, visible, z 0), con su script cargado en el acto. Devuelve handle o 0. No se
+        tickea hasta el frame siguiente (tick() toma una foto de la lista)."""
+        oid = str(obj_id)
+        actors = self.session.actors
+        if not oid or len(actors) >= MAX_ACTORS:
+            self.session.log.append(f'spawn("{oid}"): sin slots libres' if oid else "spawn: id vacio")
+            return 0
+        placement = {
+            "object": oid,
+            "id": oid,
+            "x": _round_half_away_from_zero(float(x)),
+            "y": _round_half_away_from_zero(float(y)),
+        }
+        built = build_actor_states(self.session.project_root, [placement])
+        if not built:
+            self.session.log.append(f'spawn("{oid}"): objeto o sprite invalido')
+            return 0
+        a = built[0]
+        # Pares (clave, valor) desde el arg 4; un par con clave no-string o valor no
+        # numerico se salta, igual que el loop de l_spawn.
+        for i in range(0, len(args) - 1, 2):
+            key, value = args[i], self._lua_number(args[i + 1])
+            if isinstance(key, (str, bytes)) and value is not None:
+                self._var_set(a, key.decode() if isinstance(key, bytes) else key, value)
+        actors.append(a)
+        self._load_actor_script(a)
+        return len(actors)
+
+    def _var_get(self, a: ActorRuntimeState | None, key: Any, default: Any) -> Any:
+        if a is None:
+            return default
+        value = a.vars.get(str(key)[:ACTOR_VAR_KEY_MAX])
+        return default if value is None else value
+
+    def _l_spawn_arg(self, key: Any, default: Any = None) -> Any:
+        return self._var_get(self.current_actor, key, default)
+
+    def _l_actor_set(self, key: Any, value: Any) -> None:
+        a = self.current_actor
+        if a is not None:
+            self._var_set(a, key, float(value))
+
+    def _l_actor_get(self, key: Any, default: Any = None) -> Any:
+        return self._var_get(self.current_actor, key, default)
+
+    def _l_obj_set(self, handle: Any, key: Any, value: Any) -> None:
+        a = self._actor_at_handle(handle)
+        if a is not None:
+            self._var_set(a, key, float(value))
+
+    def _l_obj_get(self, handle: Any, key: Any, default: Any = None) -> Any:
+        return self._var_get(self._actor_at_handle(handle), key, default)
+
+    def _resolve_link(self, a: ActorRuntimeState | None, name: Any) -> int | None:
+        if a is None:
+            return None
+        target = a.links.get(str(name))
+        return self._l_find_by_id(target) if target else None
+
+    def _l_link(self, name: Any) -> int | None:
+        return self._resolve_link(self.current_actor, name)
+
+    def _l_link_id(self, name: Any) -> str | None:
+        a = self.current_actor
+        return a.links.get(str(name)) if a is not None else None
+
+    def _l_obj_link(self, handle: Any, name: Any) -> int | None:
+        return self._resolve_link(self._actor_at_handle(handle), name)
+
     # -- bind / tick --------------------------------------------------
 
     def bind_actors(self, actors: list[ActorRuntimeState]) -> None:
@@ -271,24 +489,38 @@ class ActorLuaBridge:
         pise, si comparte stem)."""
         self._update_refs.clear()
         for a in actors:
-            stem = a.script_stem
-            if not stem:
-                continue
-            path = self.session.project_root / "scripts" / f"{stem}.lua"
-            if not path.is_file():
-                self.session.log.append(f'falta scripts/{stem}.lua (actor "{a.id}")')
-                continue
-            try:
-                src = path.read_text(encoding="utf-8")
-                self.lua.execute(src)
-            except Exception as exc:  # lupa.LuaError u otro error de sintaxis
-                self.session.log.append(f'error cargando scripts/{stem}.lua: {exc}')
-                continue
-            update_fn = self.lua.globals()["_update"]
-            if update_fn is None or not callable(update_fn):
-                self.session.log.append(f'scripts/{stem}.lua sin funcion _update(dt) (actor "{a.id}")')
-                continue
-            self._update_refs[a.id] = update_fn
+            self._load_actor_script(a)
+
+    def _load_actor_script(self, a: ActorRuntimeState) -> bool:
+        """Ejecuta scripts/<stem>.lua con `a` como actor activo y guarda su `_update`.
+        Las refs se indexan por el objeto actor, no por id: los actores de spawn() comparten
+        id (= id de objeto), y dos turtle_soul no deben pisarse el _update."""
+        stem = a.script_stem
+        if not stem:
+            return False
+        path = self.session.project_root / "scripts" / f"{stem}.lua"
+        if not path.is_file():
+            self.session.log.append(f'falta scripts/{stem}.lua (actor "{a.id}")')
+            return False
+        # Actor activo durante el cuerpo del modulo, para que prop()/link()/spawn_arg() a
+        # nivel de modulo lean ESTE actor (instance-props-v0.md). Se restaura despues: un
+        # spawn() ocurre dentro del _update del creador, que sigue corriendo.
+        previous = self.current_actor
+        self.current_actor = a
+        try:
+            src = path.read_text(encoding="utf-8")
+            self.lua.execute(src)
+        except Exception as exc:  # lupa.LuaError u otro error de sintaxis
+            self.session.log.append(f'error cargando scripts/{stem}.lua: {exc}')
+            return False
+        finally:
+            self.current_actor = previous
+        update_fn = self.lua.globals()["_update"]
+        if update_fn is None or not callable(update_fn):
+            self.session.log.append(f'scripts/{stem}.lua sin funcion _update(dt) (actor "{a.id}")')
+            return False
+        self._update_refs[id(a)] = update_fn
+        return True
 
     def bind_scene_script(self, stem: str | None) -> None:
         """spec/lua/scene-script-v0.md: equivalente a turtle_actor_lua_bind_scene_script.
@@ -324,8 +556,10 @@ class ActorLuaBridge:
                 self._scene_update_ref(dt_seconds)
             except Exception as exc:
                 self.session.log.append(f'_update escena: {exc}')
-        for a in actors:
-            update_fn = self._update_refs.get(a.id)
+        # Foto de la lista: los actores creados con spawn() durante este tick no corren hasta
+        # el frame siguiente (actor_count_snap en turtle_actor_lua_tick_all).
+        for a in list(actors):
+            update_fn = self._update_refs.get(id(a))
             if update_fn is None:
                 continue
             self.current_actor = a
@@ -366,6 +600,7 @@ class EntryLuaBridge:
         g.btnp = lambda i: False  # sin poll() antes de ENTRY en hardware real -- fuera de alcance v0
         g.text = lambda sx, sy, s, font_id, color_index=-1: self.session.measure_text(str(font_id), str(s))
         g.text_width = lambda s, font_id: self.session.measure_text(str(font_id), str(s))
+        _register_state_and_lang(g, self.session)
 
     def run(self, entry_relpath: str) -> None:
         path = (self.session.project_root / entry_relpath).resolve()

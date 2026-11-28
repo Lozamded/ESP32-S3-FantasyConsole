@@ -37,6 +37,7 @@ from turtlestudio.play_widget import PlayWidget
 from turtlestudio.scene_editor import SceneEditorWidget
 from turtlestudio.sprite_editor import SpriteEditorWidget
 from turtlestudio.tileset_editor import TilesetEditorWidget
+from turtlestudio.translation_editor import TranslationEditorWidget
 from turtlestudio.welcome_widget import WelcomeWidget
 from turtlestudio.workspace_tabs import TabKind, TabRef, WorkspaceTabs
 from turtlestudio.project import (
@@ -59,6 +60,7 @@ _ASSET_SECTIONS: tuple[tuple[str, str], ...] = (
     (tr("mainwindow.section_tiles"), "tiles"),
     (tr("mainwindow.section_guilayers"), "guilayers"),
     (tr("mainwindow.section_dialogues"), "dialogues"),
+    (tr("mainwindow.section_translations"), "translations"),
     (tr("mainwindow.section_scenes"), "scenes"),
     (tr("mainwindow.section_palettes"), "palettes"),
     (tr("mainwindow.section_scripts"), "scripts"),
@@ -214,6 +216,10 @@ class MainWindow(QMainWindow):
         self.dialogue_editor.saved.connect(lambda _p: self._refresh_project_tree())
         self.center_stack.addWidget(self.dialogue_editor)
 
+        self.translation_editor = TranslationEditorWidget(Path("."))
+        self.translation_editor.saved.connect(lambda _p: self._refresh_project_tree())
+        self.center_stack.addWidget(self.translation_editor)
+
         self.build_dialog = BuildDialogWidget(Path("."))
         self.center_stack.addWidget(self.build_dialog)
 
@@ -227,6 +233,7 @@ class MainWindow(QMainWindow):
             TabKind.FONT_EDITOR: self.font_editor,
             TabKind.GUILAYER_EDITOR: self.guilayer_editor,
             TabKind.DIALOGUE_EDITOR: self.dialogue_editor,
+            TabKind.TRANSLATION_EDITOR: self.translation_editor,
             TabKind.PALETTE_EDITOR: self.palette_editor,
             TabKind.EXPORT: self.build_dialog,
         }
@@ -337,6 +344,13 @@ class MainWindow(QMainWindow):
         # Leaving via the tab bar bypasses the dialogue editor's own flush points
         # for in-flight translation CSV edits; commit them before switching.
         self.dialogue_editor.flush_pending_translation_edits()
+        if self.project is not None:
+            # Both tabs edit translations/*.csv; re-read on entry so neither shows
+            # stale text (the grid keeps its own unsaved edits, see refresh()).
+            if ref.kind == TabKind.TRANSLATION_EDITOR:
+                self.translation_editor.refresh()
+            elif ref.kind == TabKind.DIALOGUE_EDITOR:
+                self.dialogue_editor.reload_translations()
         if ref.kind == TabKind.PLAY_MODE:
             # Play always starts stopped (leaving the tab always stops it, below),
             # so a fresh re-read of the manifest here can't clobber a running
@@ -392,6 +406,7 @@ class MainWindow(QMainWindow):
         self.font_editor.set_project_root(root)
         self.guilayer_editor.set_project_root(root)
         self.dialogue_editor.set_project_root(root)
+        self.translation_editor.set_project_root(root)
         self.build_dialog.set_project_root(root)
         self._refresh_project_tree()
         # WorkspaceTabs auto-selects its first tab (Scene) during construction, before
@@ -501,6 +516,11 @@ class MainWindow(QMainWindow):
         if rel.startswith("dialogues/") and path.suffix == ".json":
             self.dialogue_editor.open_dialogue(path.stem)
             self.workspace_tabs.select(TabKind.DIALOGUE_EDITOR)
+            return
+
+        if rel.startswith("translations/") and path.suffix == ".csv":
+            self.translation_editor.open_translation(path.stem)
+            self.workspace_tabs.select(TabKind.TRANSLATION_EDITOR)
             return
 
         placeholder = _PlaceholderPage(tr("mainwindow.placeholder_not_ported", rel=rel))
