@@ -142,8 +142,10 @@ QDockWidget {{ titlebar-close-icon: none; }}
 QDockWidget::title {{ background: {surface_alt}; padding: 5px 8px; border-bottom: 1px solid {border}; }}
 
 /* -- engine-style editor panels (scene_editor.py: Hierarchy | Viewport | Inspector) -- */
-QFrame#SubBar, QFrame#ViewportBar {{ background: {surface}; border: 1px solid {border}; border-radius: 6px; }}
+QFrame#SubBar, QFrame#ViewportBar, QFrame#ViewportFooter {{ background: {surface}; border: 1px solid {border}; border-radius: 6px; }}
 QFrame#ViewportBar {{ border: none; border-bottom: 1px solid {border}; border-radius: 0; }}
+QFrame#ViewportFooter {{ border: none; border-top: 1px solid {border}; border-radius: 0; }}
+QFrame#ViewportBar QPushButton, QFrame#ViewportFooter QPushButton {{ padding: 3px 10px; }}
 QFrame#HierarchyPanel, QFrame#InspectorPanel, QFrame#ViewportPanel {{ background: {surface}; border: 1px solid {border}; border-radius: 6px; }}
 QLabel#PanelTitle {{ background: {surface_alt}; color: {fg_muted}; font-size: 11px; font-weight: bold; letter-spacing: 1px; padding: 6px 10px; border-bottom: 1px solid {border}; border-top-left-radius: 6px; border-top-right-radius: 6px; }}
 QLabel#SectionTitle {{ color: {fg_muted}; font-size: 11px; font-weight: bold; padding: 8px 2px 2px 2px; }}
@@ -153,11 +155,13 @@ QFrame#ViewportBar QToolButton {{ padding: 3px 9px; border: 1px solid transparen
 QFrame#ViewportBar QToolButton:hover {{ background: {surface_alt}; border-color: {border}; }}
 QFrame#ViewportBar QToolButton:checked {{ background: {primary_soft}; border-color: {primary}; color: {primary_strong}; }}
 QScrollArea#SceneViewport {{ border: none; }}
-
-/* the collapsible sections' headers (collapsible.py) */
-QToolButton#SectionHeader {{ background: {surface_alt}; border: none; border-top: 1px solid {border_subtle}; font-weight: bold; padding: 6px 6px; text-align: left; color: {fg}; }}
-QToolButton#SectionHeader:hover {{ background: {surface_raised}; }}
-QToolButton#SectionHeader:checked {{ color: {primary_strong}; }}
+QPushButton#PlayAction {{ background: {primary}; color: {on_primary}; border-color: {primary}; font-weight: bold; }}
+QPushButton#PlayAction:hover {{ background: {primary_strong}; }}
+QPushButton#PlayAction:disabled {{ background: {surface}; color: {fg_disabled}; border-color: {border_subtle}; }}
+QPlainTextEdit#Console {{ background: {bg}; border: none; font-family: monospace; font-size: 12px; }}
+QListWidget#ScriptList {{ background: {bg}; border: none; border-radius: 0; }}
+QListWidget#ScriptList::item {{ padding: 6px 8px; border-bottom: 1px solid {border_subtle}; border-radius: 0; }}
+QLabel#ViewportHint {{ color: {fg_muted}; font-size: 11px; padding: 4px 8px; border-top: 1px solid {border}; }}
 
 /* -- lists and trees: hierarchy-style rows -- */
 QTreeView, QListView, QTableView {{ background: {surface}; alternate-background-color: {surface_alt}; border: 1px solid {border}; border-radius: 4px; outline: 0; }}

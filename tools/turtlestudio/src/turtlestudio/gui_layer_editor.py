@@ -25,9 +25,11 @@ from PyQt6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QListWidgetItem,
     QScrollArea,
-    QSizePolicy,
     QSpinBox,
+    QSplitter,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -35,7 +37,18 @@ from PyQt6.QtWidgets import (
 )
 
 from turtlestudio.build import hex_line_to_rgb01, load_palette_lines
-from turtlestudio.collapsible import CollapsibleSection
+from turtlestudio.engine_ui import (
+    EngineViewport,
+    InspectorPage,
+    ZoomController,
+    bar_frame,
+    filter_box,
+    fit_list_height,
+    hierarchy_list,
+    inspector_scroll,
+    section_title,
+    side_panel,
+)
 from turtlestudio.edit_history import SnapshotHistory
 from turtlestudio.fonts import (
     blit_text_scene,
@@ -91,8 +104,10 @@ from turtlestudio.i18n import tr
 from turtlestudio.palette_policy import PALETTE_SIZE
 from turtlestudio.theme import set_role
 
-# Escala del preview (canvas 164x124 * PREVIEW_ZOOM).
+# Escala del preview (canvas * zoom): inicial y rango de los botones de zoom del viewport.
 PREVIEW_ZOOM = 3
+PREVIEW_ZOOM_MIN = 1
+PREVIEW_ZOOM_MAX = 8
 
 class GuiPreviewCanvas(QLabel):
     """Preview de la capa que acepta pintar con el mouse, como SceneCanvas del editor de
@@ -183,6 +198,7 @@ class GuiLayerEditorWidget(QWidget):
         stems = list_gui_layer_stems(self.project_root)
         self.combo_layer.addItems(stems)
         self.combo_layer.blockSignals(False)
+        self._rebuild_layer_list()
         if stems:
             target = current if current in stems else stems[0]
             idx = self.combo_layer.findText(target)
@@ -207,14 +223,20 @@ class GuiLayerEditorWidget(QWidget):
     # ------------------------------------------------------------------
 
     def _build_ui(self) -> None:
+        """Laid out like a game engine (styled by theme.py): a top bar, then
+        Hierarchy (the project's GUI layers and the open layer's element groups) |
+        Viewport (the layer's preview, paintable for tiles) | Inspector (the selected
+        group's fields and tables)."""
         outer = QVBoxLayout(self)
         outer.setContentsMargins(6, 6, 6, 6)
+        outer.setSpacing(6)
 
-        top_row = QHBoxLayout()
-        top_row.addWidget(QLabel(tr("guilayer.label")))
+        top_bar, top_row = bar_frame()
+        # the combo stays the model of which layer is open; the hierarchy mirrors it
         self.combo_layer = QComboBox()
-        self.combo_layer.setMinimumWidth(180)
         self.combo_layer.currentTextChanged.connect(self._on_layer_combo_changed)
+        self.combo_layer.currentIndexChanged.connect(self._sync_layer_selection)
+        self.combo_layer.setVisible(False)
         top_row.addWidget(self.combo_layer)
         self.btn_new = QPushButton(tr("common.new"))
         self.btn_new.clicked.connect(self._action_new_layer)
@@ -235,29 +257,22 @@ class GuiLayerEditorWidget(QWidget):
         self.lbl_status = QLabel("")
         set_role(self.lbl_status, "muted")
         top_row.addWidget(self.lbl_status)
-        outer.addLayout(top_row)
+        outer.addWidget(top_bar)
 
-        body = QHBoxLayout()
-        outer.addLayout(body, stretch=1)
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(False)
+        outer.addWidget(splitter, stretch=1)
 
-        # ------------- LEFT: form + tables (scrollable, collapsible sections) -------------
-        # A medida que se agregan tipos (rects, labels, progress, pips, ...), la columna se
-        # hace demasiado alta para caber en la ventana. Envolvemos en QScrollArea y cada
-        # bloque va en un CollapsibleSection para que el autor colapse lo que no esta usando.
-        form_scroll = QScrollArea()
-        form_scroll.setWidgetResizable(True)
-        form_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        form_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        form_holder = QWidget()
-        form_col = QVBoxLayout(form_holder)
-        form_col.setContentsMargins(0, 0, 4, 0)
-        form_col.setSpacing(2)
-        form_scroll.setWidget(form_holder)
-        body.addWidget(form_scroll, stretch=1)
+        # ---- inspector (pages are added by _add_inspector_page as they're built below) ----
+        inspector, i_body = side_panel("InspectorPanel", tr("scene.panel_inspector"), 420)
+        i_body.setContentsMargins(0, 0, 0, 0)
+        self._inspector_stack = QStackedWidget()
+        self._inspector_scrolls: dict[str, QScrollArea] = {}
+        i_body.addWidget(self._inspector_stack, stretch=1)
 
         # Layer properties (meta form) -- expandido por defecto: es lo primero que un autor toca.
-        sec_meta = CollapsibleSection(tr("guilayer.section_layer_props"), expanded=True)
-        form_col.addWidget(sec_meta)
+        sec_meta = InspectorPage(tr("guilayer.section_layer_props"))
+        self._add_inspector_page("layer", sec_meta)
         meta_holder = QWidget()
         meta_form = QFormLayout(meta_holder)
         meta_form.setContentsMargins(0, 0, 0, 0)
@@ -299,8 +314,8 @@ class GuiLayerEditorWidget(QWidget):
         meta_form.addRow(tr("guilayer.z_label"), self.spin_z)
 
         # Rects section.
-        sec_rects = CollapsibleSection(tr("guilayer.rects_title"), expanded=False)
-        form_col.addWidget(sec_rects)
+        sec_rects = InspectorPage(tr("guilayer.rects_title"))
+        self._add_inspector_page("rects", sec_rects)
         self.rects_table = QTableWidget(0, 5)
         self.rects_table.setHorizontalHeaderLabels(
             [
@@ -328,8 +343,8 @@ class GuiLayerEditorWidget(QWidget):
 
         # Tiles section (spec/gui-layer-v0.md "Capa de tiles"): rejilla opcional de tiles que se
         # pinta celda por celda sobre el preview, como las capas de tiles del editor de escenas.
-        sec_tiles = CollapsibleSection(tr("guilayer.tiles_title"), expanded=False)
-        form_col.addWidget(sec_tiles)
+        sec_tiles = InspectorPage(tr("guilayer.tiles_title"))
+        self._add_inspector_page("tiles", sec_tiles)
         tiles_holder = QWidget()
         tiles_form = QFormLayout(tiles_holder)
         tiles_form.setContentsMargins(0, 0, 0, 0)
@@ -390,8 +405,8 @@ class GuiLayerEditorWidget(QWidget):
         self._tile_grid: GuiTileGrid | None = None
 
         # Labels section.
-        sec_labels = CollapsibleSection(tr("guilayer.labels_title"), expanded=False)
-        form_col.addWidget(sec_labels)
+        sec_labels = InspectorPage(tr("guilayer.labels_title"))
+        self._add_inspector_page("labels", sec_labels)
         self.labels_table = QTableWidget(0, 6)
         self.labels_table.setHorizontalHeaderLabels(
             [
@@ -419,8 +434,8 @@ class GuiLayerEditorWidget(QWidget):
         sec_labels.content_layout().addLayout(labels_btns)
 
         # Progress bars section (spec/gui-layer-v0.md "Barras de progreso").
-        sec_progress = CollapsibleSection(tr("guilayer.progress_bars_title"), expanded=False)
-        form_col.addWidget(sec_progress)
+        sec_progress = InspectorPage(tr("guilayer.progress_bars_title"))
+        self._add_inspector_page("progress", sec_progress)
         # Columnas: id, x, y, w, h, direction, fill_mode, fill_color, fill_sprite, bg_color,
         # border_color, value_num, value_den, ranges (leido: cantidad).
         self.progress_table = QTableWidget(0, 14)
@@ -463,8 +478,8 @@ class GuiLayerEditorWidget(QWidget):
         sec_progress.content_layout().addLayout(prog_btns)
 
         # Pip bars section (spec/gui-layer-v0.md "Barras de pips").
-        sec_pip = CollapsibleSection(tr("guilayer.pip_bars_title"), expanded=False)
-        form_col.addWidget(sec_pip)
+        sec_pip = InspectorPage(tr("guilayer.pip_bars_title"))
+        self._add_inspector_page("pips", sec_pip)
         # Columnas: id, x, y, sprite_full, direction, gap_px, value, max_value, ranges.
         self.pip_table = QTableWidget(0, 9)
         self.pip_table.setHorizontalHeaderLabels(
@@ -504,8 +519,8 @@ class GuiLayerEditorWidget(QWidget):
         # bundle en (x, y) fija. Pensado para iconografia estatica del HUD (engranaje al lado
         # del contador, cara del jugador, icono de estado). El sprite comparte la paleta de la
         # escena; no hay paleta separada por capa GUI.
-        sec_sprites = CollapsibleSection(tr("guilayer.sprites_title"), expanded=False)
-        form_col.addWidget(sec_sprites)
+        sec_sprites = InspectorPage(tr("guilayer.sprites_title"))
+        self._add_inspector_page("sprites", sec_sprites)
         # Columnas: id, x, y, sprite (combo), frame_index, flip_h (bool), flip_v (bool).
         self.sprites_table = QTableWidget(0, 7)
         self.sprites_table.setHorizontalHeaderLabels(
@@ -536,29 +551,152 @@ class GuiLayerEditorWidget(QWidget):
         sprites_btns.addStretch()
         sec_sprites.content_layout().addLayout(sprites_btns)
 
-        # Empuja todas las secciones hacia arriba cuando colapsadas: sin esto el ultimo
-        # bloque se estira para llenar el area del scroll y el diseño se ve raro.
-        form_col.addStretch()
+        # ---- hierarchy: the project's layers, then the open layer's element groups ----
+        hierarchy, h_body = side_panel("HierarchyPanel", tr("scene.panel_hierarchy"), 220)
+        self.lbl_hier_layers = section_title(tr("guilayer.hier_layers", n=0))
+        h_body.addWidget(self.lbl_hier_layers)
+        self.list_layers = hierarchy_list()
+        self.list_layers.currentRowChanged.connect(self._on_layer_row_changed)
+        h_body.addWidget(filter_box(self.list_layers, tr("scene.object_filter_placeholder")))
+        h_body.addWidget(self.list_layers, stretch=1)
+        h_body.addWidget(section_title(tr("guilayer.hier_elements")))
+        self.list_elements = hierarchy_list()
+        for key, glyph in self._ELEMENT_NODES:
+            item = QListWidgetItem(glyph)
+            item.setData(Qt.ItemDataRole.UserRole, key)
+            self.list_elements.addItem(item)
+        self.list_elements.currentRowChanged.connect(self._on_element_row_changed)
+        h_body.addWidget(self.list_elements)
+        self._refresh_element_counts()
+        fit_list_height(self.list_elements)
+        for table in (self.rects_table, self.labels_table, self.progress_table, self.pip_table, self.sprites_table):
+            model = table.model()
+            model.rowsInserted.connect(self._refresh_element_counts)
+            model.rowsRemoved.connect(self._refresh_element_counts)
+            model.modelReset.connect(self._refresh_element_counts)
 
-        # ------------- RIGHT: preview -------------
-        preview_col = QVBoxLayout()
-        body.addLayout(preview_col)
-        preview_col.addWidget(QLabel(tr("guilayer.preview_title")))
+        # ---- viewport: the layer's preview (paintable when tiles are on) ----
+        center = QFrame()
+        center.setObjectName("ViewportPanel")
+        center_col = QVBoxLayout(center)
+        center_col.setContentsMargins(0, 0, 0, 0)
+        center_col.setSpacing(0)
+        viewport_bar, tools = bar_frame("ViewportBar")
+        center_col.addWidget(viewport_bar)
         self.preview = GuiPreviewCanvas(PREVIEW_ZOOM)
         self.preview.cell_clicked.connect(self._on_preview_cell_clicked)
         self.preview.stroke_started.connect(self._on_stroke_started)
         self.preview.stroke_finished.connect(self._on_stroke_finished)
         self._set_tiles_controls_enabled(False)
         self.preview.setFixedSize(SCENE_PIXEL_W * PREVIEW_ZOOM, SCENE_PIXEL_H * PREVIEW_ZOOM)
-        set_role(self.preview, "frame")
-        self.preview.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        preview_col.addWidget(self.preview)
+        self.viewport = EngineViewport()
+        self.viewport.setWidget(self.preview)
+        center_col.addWidget(self.viewport, stretch=1)
+        self.zoom = ZoomController(
+            self.viewport,
+            zoom_min=PREVIEW_ZOOM_MIN,
+            zoom_max=PREVIEW_ZOOM_MAX,
+            initial=PREVIEW_ZOOM,
+            content_size=lambda: (SCENE_PIXEL_W, SCENE_PIXEL_H),
+            apply=self._set_preview_zoom,
+        )
+        self.zoom.add_to(tools)
+        tools.addStretch()
         self.lbl_preview_hint = QLabel(tr("guilayer.preview_hint"))
-        set_role(self.lbl_preview_hint, "muted")
+        self.lbl_preview_hint.setObjectName("ViewportHint")
         self.lbl_preview_hint.setWordWrap(True)
-        self.lbl_preview_hint.setMaximumWidth(SCENE_PIXEL_W * PREVIEW_ZOOM)
-        preview_col.addWidget(self.lbl_preview_hint)
-        preview_col.addStretch()
+        center_col.addWidget(self.lbl_preview_hint)
+
+        splitter.addWidget(hierarchy)
+        splitter.addWidget(center)
+        splitter.addWidget(inspector)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setStretchFactor(2, 0)
+        splitter.setSizes([230, 700, 460])
+        self._show_element("layer")
+
+    # ------------------------------------------------------------------
+    # Hierarchy / inspector / viewport
+    # ------------------------------------------------------------------
+
+    # the open layer's element groups: inspector page key, glyph (label: _element_label)
+    _ELEMENT_NODES: tuple[tuple[str, str], ...] = (
+        ("layer", "▣"),
+        ("rects", "▭"),
+        ("tiles", "▦"),
+        ("labels", "T"),
+        ("progress", "▬"),
+        ("pips", "◆"),
+        ("sprites", "☺"),
+    )
+
+    # the same titles as the inspector pages
+    _ELEMENT_TITLES: dict[str, str] = {
+        "layer": "guilayer.section_layer_props",
+        "rects": "guilayer.rects_title",
+        "tiles": "guilayer.tiles_title",
+        "labels": "guilayer.labels_title",
+        "progress": "guilayer.progress_bars_title",
+        "pips": "guilayer.pip_bars_title",
+        "sprites": "guilayer.sprites_title",
+    }
+
+    def _add_inspector_page(self, key: str, page: QWidget) -> None:
+        scroll = inspector_scroll(page)
+        self._inspector_stack.addWidget(scroll)
+        self._inspector_scrolls[key] = scroll
+
+    def _element_label(self, key: str) -> str:
+        counts = {
+            "rects": self.rects_table.rowCount(),
+            "labels": self.labels_table.rowCount(),
+            "progress": self.progress_table.rowCount(),
+            "pips": self.pip_table.rowCount(),
+            "sprites": self.sprites_table.rowCount(),
+        }
+        title = tr(self._ELEMENT_TITLES[key])
+        return f"{title} ({counts[key]})" if key in counts else title
+
+    def _refresh_element_counts(self, *_args: object) -> None:
+        for i, (key, glyph) in enumerate(self._ELEMENT_NODES):
+            self.list_elements.item(i).setText(f"{glyph}  {self._element_label(key)}")
+
+    def _on_element_row_changed(self, row: int) -> None:
+        if 0 <= row < len(self._ELEMENT_NODES):
+            self._show_element(self._ELEMENT_NODES[row][0])
+
+    def _show_element(self, key: str) -> None:
+        self._inspector_stack.setCurrentWidget(self._inspector_scrolls[key])
+        row = next(i for i, (k, _g) in enumerate(self._ELEMENT_NODES) if k == key)
+        self.list_elements.blockSignals(True)
+        self.list_elements.setCurrentRow(row)
+        self.list_elements.blockSignals(False)
+
+    def _rebuild_layer_list(self) -> None:
+        self.list_layers.blockSignals(True)
+        self.list_layers.clear()
+        for i in range(self.combo_layer.count()):
+            self.list_layers.addItem(self.combo_layer.itemText(i))
+        self.list_layers.blockSignals(False)
+        self.lbl_hier_layers.setText(tr("guilayer.hier_layers", n=self.combo_layer.count()))
+        self._sync_layer_selection()
+
+    def _sync_layer_selection(self, *_args: object) -> None:
+        if self.list_layers.count() != self.combo_layer.count():
+            return  # the list is being rebuilt
+        self.list_layers.blockSignals(True)
+        self.list_layers.setCurrentRow(self.combo_layer.currentIndex())
+        self.list_layers.blockSignals(False)
+
+    def _on_layer_row_changed(self, row: int) -> None:
+        if 0 <= row < self.combo_layer.count() and row != self.combo_layer.currentIndex():
+            self.combo_layer.setCurrentIndex(row)
+
+    def _set_preview_zoom(self, z: int) -> None:
+        self.preview.zoom = z
+        self.preview.setFixedSize(SCENE_PIXEL_W * z, SCENE_PIXEL_H * z)
+        self._refresh_preview()
 
     # ------------------------------------------------------------------
     # State helpers
@@ -1965,8 +2103,8 @@ class GuiLayerEditorWidget(QWidget):
         buf = bytes(min(255, max(0, int(v * 255.0))) for v in rgba)
         img = QImage(buf, fw, fh, fw * 4, QImage.Format.Format_RGBA8888).copy()
         pix = QPixmap.fromImage(img).scaled(
-            fw * PREVIEW_ZOOM,
-            fh * PREVIEW_ZOOM,
+            fw * self.preview.zoom,
+            fh * self.preview.zoom,
             Qt.AspectRatioMode.IgnoreAspectRatio,
             Qt.TransformationMode.FastTransformation,
         )
@@ -1980,7 +2118,7 @@ class GuiLayerEditorWidget(QWidget):
         grid = self._tile_grid
         assert grid is not None
         t = self._tile_px()
-        z = PREVIEW_ZOOM
+        z = self.preview.zoom
         gx0, gy0 = lx + grid.x, ly + grid.y
         x_end = min(gx0 + grid.cols * t, lx + lw)
         y_end = min(gy0 + grid.rows * t, ly + lh)

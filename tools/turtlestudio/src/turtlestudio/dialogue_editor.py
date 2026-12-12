@@ -14,6 +14,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
+    QFrame,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -29,7 +30,6 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
-    QScrollArea,
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -63,6 +63,16 @@ from turtlestudio.translations_data import (
     apply_key_values,
     dialogue_translation_target,
     find_key,
+)
+from turtlestudio.engine_ui import (
+    InspectorPage,
+    bar_frame,
+    engine_splitter,
+    filter_box,
+    hierarchy_list,
+    inspector_scroll,
+    section_title,
+    side_panel,
 )
 from turtlestudio.theme import set_role
 
@@ -911,7 +921,8 @@ def _line_summary(line: DialogueLine, index: int) -> str:
 
 
 class DialogueEditorWidget(QWidget):
-    """File list of dialogues/*.json on the left, a line-by-line editor on the right."""
+    """Laid out like the other engine-style editors: Hierarchy (dialogues/*.json) |
+    the open dialogue's lines, in order | Inspector (the selected line)."""
 
     saved = pyqtSignal(Path)
 
@@ -931,8 +942,7 @@ class DialogueEditorWidget(QWidget):
         self._commit_timer.setInterval(600)
         self._commit_timer.timeout.connect(self._commit_history)
 
-        self.file_list = QListWidget()
-        self.file_list.setMaximumWidth(220)
+        self.file_list = hierarchy_list()
         self.file_list.currentItemChanged.connect(self._on_file_selected)
 
         self.btn_new_file = QPushButton(tr("dialogue.new_file"))
@@ -940,17 +950,20 @@ class DialogueEditorWidget(QWidget):
         self.btn_delete_file = QPushButton(tr("dialogue.delete_file"))
         self.btn_delete_file.clicked.connect(self._delete_file)
 
-        file_btn_row = QHBoxLayout()
+        file_btn_row = QVBoxLayout()
+        file_btn_row.setSpacing(4)
         file_btn_row.addWidget(self.btn_new_file)
         file_btn_row.addWidget(self.btn_delete_file)
 
-        file_col = QVBoxLayout()
-        file_col.addWidget(QLabel(f"{DIALOGUES_DIR}/*.json"))
+        hierarchy, file_col = side_panel("HierarchyPanel", tr("scene.panel_hierarchy"), 200)
+        file_col.addWidget(section_title(f"{DIALOGUES_DIR}/*.json"))
+        file_col.addWidget(filter_box(self.file_list, tr("scene.object_filter_placeholder")))
         file_col.addWidget(self.file_list, stretch=1)
         file_col.addLayout(file_btn_row)
 
         self.lines_list = QListWidget()
-        self.lines_list.setMaximumHeight(160)
+        self.lines_list.setObjectName("ScriptList")
+        self.lines_list.setWordWrap(True)
         self.lines_list.currentRowChanged.connect(self._on_line_selected)
 
         self.btn_add_line = QPushButton(tr("dialogue.line_add"))
@@ -962,7 +975,9 @@ class DialogueEditorWidget(QWidget):
         self.btn_move_down = QPushButton(tr("dialogue.move_down"))
         self.btn_move_down.clicked.connect(lambda: self._move_line(1))
 
-        lines_btn_row = QHBoxLayout()
+        lines_bar, lines_btn_row = bar_frame("ViewportBar")
+        lines_btn_row.addWidget(section_title(tr("dialogue.lines")))
+        lines_btn_row.addSpacing(8)
         for btn in (self.btn_add_line, self.btn_remove_line, self.btn_move_up, self.btn_move_down):
             lines_btn_row.addWidget(btn)
         lines_btn_row.addStretch()
@@ -970,9 +985,14 @@ class DialogueEditorWidget(QWidget):
         self.line_panel = DialogueLinePanel()
         self.line_panel.changed.connect(self._on_line_panel_changed)
 
-        line_panel_scroll = QScrollArea()
-        line_panel_scroll.setWidgetResizable(True)
-        line_panel_scroll.setWidget(self.line_panel)
+        line_page = InspectorPage(tr("dialogue.inspector_line"))
+        line_page.content_layout().addWidget(self.line_panel)
+        # the line panel's translation row is wide: size the inspector to fit it
+        inspector, i_body = side_panel(
+            "InspectorPanel", tr("scene.panel_inspector"), max(380, self.line_panel.minimumSizeHint().width() + 40)
+        )
+        i_body.setContentsMargins(0, 0, 0, 0)
+        i_body.addWidget(inspector_scroll(line_page), stretch=1)
 
         self.btn_save = QPushButton(tr("dialogue.save"))
         self.btn_save.clicked.connect(self.save)
@@ -985,19 +1005,26 @@ class DialogueEditorWidget(QWidget):
         self.status_label = QLabel(tr("dialogue.no_project"))
         set_role(self.status_label, "hint")
 
-        right_col = QVBoxLayout()
-        right_col.addWidget(QLabel(tr("dialogue.lines")))
-        right_col.addWidget(self.lines_list)
-        right_col.addLayout(lines_btn_row)
-        right_col.addWidget(line_panel_scroll, stretch=1)
-        right_col.addWidget(self.warnings_label)
-        right_col.addWidget(self.btn_save)
-        right_col.addWidget(self.status_label)
+        top_bar, top_row = bar_frame()
+        top_row.addWidget(self.btn_save)
+        top_row.addStretch()
+        top_row.addWidget(self.status_label)
 
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.addLayout(file_col)
-        layout.addLayout(right_col, stretch=1)
+        center = QFrame()
+        center.setObjectName("ViewportPanel")
+        center_col = QVBoxLayout(center)
+        center_col.setContentsMargins(0, 0, 0, 0)
+        center_col.setSpacing(0)
+        center_col.addWidget(lines_bar)
+        center_col.addWidget(self.lines_list, stretch=1)
+        self.warnings_label.setContentsMargins(8, 4, 8, 4)
+        center_col.addWidget(self.warnings_label)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setSpacing(6)
+        layout.addWidget(top_bar)
+        layout.addWidget(engine_splitter(hierarchy, center, inspector, sizes=[220, 560, 560]), stretch=1)
 
         self._set_dialogue_enabled(False)
 

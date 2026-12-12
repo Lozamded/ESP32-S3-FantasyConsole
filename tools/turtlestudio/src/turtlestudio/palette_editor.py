@@ -13,7 +13,6 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -22,9 +21,7 @@ from PyQt6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
-    QScrollArea,
     QSpinBox,
-    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -39,7 +36,16 @@ from turtlestudio.build import (
 from turtlestudio.edit_history import SnapshotHistory
 from turtlestudio.i18n import tr
 from turtlestudio.palette_policy import PALETTE_SIZE, TRANSPARENT_PALETTE_INDEX
-from turtlestudio.theme import compact, set_role
+from turtlestudio.engine_ui import (
+    AssetHierarchy,
+    InspectorPage,
+    ZoomController,
+    bar_frame,
+    engine_splitter,
+    inspector_panel,
+    viewport_panel,
+)
+from turtlestudio.theme import set_role
 
 SLOT_SIZE = 34
 SLOT_GAP = 2
@@ -101,10 +107,22 @@ class PaletteGridWidget(QWidget):
         super().__init__(parent)
         self._colors: list[tuple[int, int, int]] = _default_palette_colors()
         self._selected: int = 0
-        w = COLS * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP
+        self._slot = SLOT_SIZE
+        self._apply_size()
+
+    @staticmethod
+    def size_for(slot: int) -> tuple[int, int]:
         rows = math.ceil(PALETTE_SIZE / COLS)
-        h = rows * (SLOT_SIZE + SLOT_GAP) - SLOT_GAP
-        self.setFixedSize(w, h)
+        return COLS * (slot + SLOT_GAP) - SLOT_GAP, rows * (slot + SLOT_GAP) - SLOT_GAP
+
+    def _apply_size(self) -> None:
+        self.setFixedSize(*self.size_for(self._slot))
+
+    def set_slot_size(self, slot: int) -> None:
+        """Bigger swatches (the Palette tab's viewport zoom); SLOT_SIZE by default."""
+        self._slot = max(8, slot)
+        self._apply_size()
+        self.update()
 
     def colors(self) -> list[tuple[int, int, int]]:
         return list(self._colors)
@@ -128,17 +146,17 @@ class PaletteGridWidget(QWidget):
                 idx = row * COLS + col
                 if idx >= PALETTE_SIZE:
                     continue
-                x = col * (SLOT_SIZE + SLOT_GAP)
-                y = row * (SLOT_SIZE + SLOT_GAP)
+                x = col * (self._slot + SLOT_GAP)
+                y = row * (self._slot + SLOT_GAP)
 
                 if idx == TRANSPARENT_PALETTE_INDEX:
-                    painter.fillRect(x, y, SLOT_SIZE, SLOT_SIZE, QColor(200, 200, 200))
-                    half = SLOT_SIZE // 2
+                    painter.fillRect(x, y, self._slot, self._slot, QColor(200, 200, 200))
+                    half = self._slot // 2
                     painter.fillRect(x, y, half, half, QColor(140, 140, 140))
                     painter.fillRect(x + half, y + half, half, half, QColor(140, 140, 140))
                 elif idx < len(self._colors):
                     r, g, b = self._colors[idx]
-                    painter.fillRect(x, y, SLOT_SIZE, SLOT_SIZE, QColor(r, g, b))
+                    painter.fillRect(x, y, self._slot, self._slot, QColor(r, g, b))
 
                 painter.setPen(QColor(0, 0, 0, 140))
                 painter.drawText(x + 3, y + 13, str(idx))
@@ -149,19 +167,19 @@ class PaletteGridWidget(QWidget):
                     pen = QPen(QColor(255, 255, 255))
                     pen.setWidth(2)
                     painter.setPen(pen)
-                    painter.drawRect(x + 1, y + 1, SLOT_SIZE - 3, SLOT_SIZE - 3)
+                    painter.drawRect(x + 1, y + 1, self._slot - 3, self._slot - 3)
                     pen2 = QPen(QColor(0, 0, 0))
                     pen2.setWidth(1)
                     painter.setPen(pen2)
-                    painter.drawRect(x, y, SLOT_SIZE - 1, SLOT_SIZE - 1)
+                    painter.drawRect(x, y, self._slot - 1, self._slot - 1)
 
         painter.end()
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if event.button() != Qt.MouseButton.LeftButton:
             return
-        col = int(event.position().x()) // (SLOT_SIZE + SLOT_GAP)
-        row = int(event.position().y()) // (SLOT_SIZE + SLOT_GAP)
+        col = int(event.position().x()) // (self._slot + SLOT_GAP)
+        row = int(event.position().y()) // (self._slot + SLOT_GAP)
         if 0 <= col < COLS:
             idx = row * COLS + col
             if 0 <= idx < PALETTE_SIZE:
@@ -236,59 +254,43 @@ class PaletteEditorWidget(QWidget):
         root_layout.setContentsMargins(6, 6, 6, 6)
         root_layout.setSpacing(6)
 
-        toolbar = QHBoxLayout()
-        toolbar.addWidget(QLabel(tr("palette.label")))
+        top_bar, toolbar = bar_frame()
         self.combo_palette = QComboBox()
-        self.combo_palette.setMinimumWidth(200)
         self.combo_palette.currentIndexChanged.connect(self._on_palette_combo_changed)
         toolbar.addWidget(self.combo_palette)
         self.btn_new = QPushButton(tr("palette.new"))
-        self.btn_new.setFixedWidth(70)
-        compact(self.btn_new)
         self.btn_new.clicked.connect(self._action_new_palette)
         toolbar.addWidget(self.btn_new)
         self.btn_save = QPushButton(tr("common.save"))
-        self.btn_save.setFixedWidth(70)
-        compact(self.btn_save)
         self.btn_save.clicked.connect(self._action_save)
         toolbar.addWidget(self.btn_save)
         toolbar.addStretch()
         self.lbl_status = QLabel("")
         set_role(self.lbl_status, "muted")
         toolbar.addWidget(self.lbl_status)
-        root_layout.addLayout(toolbar)
+        root_layout.addWidget(top_bar)
 
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-
-        # ---- Left: palette grid ----
-        left = QWidget()
-        left_vbox = QVBoxLayout(left)
-        left_vbox.setContentsMargins(0, 0, 4, 0)
-
+        # Hierarchy (the project's palettes) | Viewport (the 32 slots) | Inspector
         self.grid = PaletteGridWidget()
         self.grid.slot_selected.connect(self._on_slot_selected)
-        scroll = QScrollArea()
-        scroll.setWidget(self.grid)
-        scroll.setWidgetResizable(False)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        left_vbox.addWidget(scroll)
-
+        center, center_col, tools, self.viewport = viewport_panel(self.grid)
+        self.zoom = ZoomController(
+            self.viewport, zoom_min=1, zoom_max=4, initial=1,
+            content_size=lambda: PaletteGridWidget.size_for(SLOT_SIZE),
+            apply=lambda z: self.grid.set_slot_size(SLOT_SIZE * z),
+        )
+        self.zoom.add_to(tools)
+        tools.addStretch()
         self.lbl_slot = QLabel(tr("palette.slot_hint", index=0, ti=TRANSPARENT_PALETTE_INDEX))
-        set_role(self.lbl_slot, "hint")
+        self.lbl_slot.setObjectName("ViewportHint")
         self.lbl_slot.setWordWrap(True)
-        left_vbox.addWidget(self.lbl_slot)
-        left_vbox.addStretch()
-        splitter.addWidget(left)
+        center_col.addWidget(self.lbl_slot)
 
-        # ---- Right: editor + importer ----
-        right = QWidget()
-        right_vbox = QVBoxLayout(right)
-        right_vbox.setContentsMargins(4, 0, 0, 0)
-        right_vbox.setSpacing(8)
-
-        slot_group = QGroupBox(tr("palette.edit_slot_group"))
-        slot_form = QFormLayout(slot_group)
+        inspector, pages = inspector_panel()
+        slot_page = InspectorPage(tr("palette.edit_slot_group"))
+        pages.addWidget(slot_page)
+        slot_form = QFormLayout()
+        slot_page.content_layout().addLayout(slot_form)
         slot_form.setSpacing(4)
 
         swatch_row = QHBoxLayout()
@@ -328,10 +330,10 @@ class PaletteEditorWidget(QWidget):
         self.btn_apply = QPushButton(tr("palette.apply_color"))
         self.btn_apply.clicked.connect(self._action_apply_color)
         slot_form.addRow(self.btn_apply)
-        right_vbox.addWidget(slot_group)
 
-        import_group = QGroupBox(tr("palette.import_group"))
-        import_vbox = QVBoxLayout(import_group)
+        import_page = InspectorPage(tr("palette.import_group"))
+        pages.addWidget(import_page)
+        import_vbox = import_page.content_layout()
         import_vbox.setSpacing(4)
 
         browse_row = QHBoxLayout()
@@ -369,14 +371,10 @@ class PaletteEditorWidget(QWidget):
         self.btn_use_color.setEnabled(False)
         self.btn_use_color.clicked.connect(self._action_use_image_color)
         import_vbox.addWidget(self.btn_use_color)
+        pages.addStretch(1)
 
-        right_vbox.addWidget(import_group)
-        right_vbox.addStretch()
-        splitter.addWidget(right)
-
-        splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 1)
-        root_layout.addWidget(splitter, 1)
+        self.hierarchy = AssetHierarchy(self.combo_palette, "palette.hier_title")
+        root_layout.addWidget(engine_splitter(self.hierarchy, center, inspector, sizes=[220, 820, 360]), 1)
 
         self._refresh_swatch()
 

@@ -9,7 +9,7 @@ from PyQt6.QtCore import QSize, pyqtSignal
 from PyQt6.QtWidgets import (
     QComboBox,
     QFormLayout,
-    QGroupBox,
+    QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -58,6 +58,17 @@ from turtlestudio.project import DEFAULT_EXAMPLE_PALETTE_REL
 from turtlestudio.scene_editor import SceneCanvas, _rgba_floats_to_qimage, _tile_icon, _tool_icon
 from turtlestudio.sprite_editor import SpriteCanvas, Tool
 from turtlestudio.sprites import normalize_palette_rows
+from turtlestudio.engine_ui import (
+    AssetHierarchy,
+    InspectorPage,
+    ZoomController,
+    bar_frame,
+    below_viewport_row,
+    engine_splitter,
+    inspector_panel,
+    section_title,
+    viewport_panel,
+)
 from turtlestudio.theme import set_role
 
 
@@ -162,10 +173,8 @@ class FontEditorWidget(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(6, 6, 6, 6)
 
-        top_row = QHBoxLayout()
-        top_row.addWidget(QLabel(tr("font.label")))
+        top_bar, top_row = bar_frame()
         self.combo_font = QComboBox()
-        self.combo_font.setMinimumWidth(180)
         self.combo_font.currentTextChanged.connect(self._on_font_combo_changed)
         top_row.addWidget(self.combo_font)
         self.btn_new = QPushButton(tr("common.new"))
@@ -178,22 +187,14 @@ class FontEditorWidget(QWidget):
         self.lbl_status = QLabel("")
         set_role(self.lbl_status, "muted")
         top_row.addWidget(self.lbl_status)
-        outer.addLayout(top_row)
+        outer.addWidget(top_bar)
 
-        root = QHBoxLayout()
-        outer.addLayout(root, stretch=1)
-
-        canvas_col = QVBoxLayout()
         self.canvas = SpriteCanvas()
         self.canvas.changed.connect(self._on_canvas_changed)
         self.canvas.stroke_finished.connect(self._commit_history)
         self.canvas.tool_context_menu_requested.connect(self._on_canvas_context_menu)
-        canvas_scroll = QScrollArea()
-        canvas_scroll.setWidgetResizable(True)
-        canvas_scroll.setWidget(self.canvas)
-        canvas_col.addWidget(canvas_scroll, stretch=1)
-
-        tools = QHBoxLayout()
+        # Hierarchy | Viewport (tools, canvas) | Inspector
+        center, canvas_col, tools, self.viewport = viewport_panel(self.canvas, hint=tr("viewport.paint_hint"))
         self.btn_pencil = QPushButton(tr("common.pencil"))
         self.btn_pencil.setIcon(_tool_icon("pencil"))
         self.btn_pencil.setIconSize(QSize(18, 18))
@@ -225,16 +226,22 @@ class FontEditorWidget(QWidget):
         self.lbl_current_tool_icon.setFixedSize(26, 26)
         tools.addWidget(self.lbl_current_tool_icon)
         self._update_current_tool_icon()
-        tools.addWidget(QLabel(tr("common.zoom")))
-        self.zoom_spin = QSpinBox()
-        self.zoom_spin.setRange(4, 48)
-        self.zoom_spin.setValue(20)
-        self.zoom_spin.valueChanged.connect(self.canvas.set_zoom)
-        tools.addWidget(self.zoom_spin)
+        tools.addSpacing(8)
+        self.zoom = ZoomController(
+            self.viewport, zoom_min=4, zoom_max=48, initial=20,
+            content_size=self.canvas.pixel_size, apply=self.canvas.set_zoom,
+        )
+        self.canvas.set_zoom(20)
+        self.zoom.add_to(tools)
         tools.addStretch()
-        canvas_col.addLayout(tools)
 
-        canvas_col.addWidget(QLabel(tr("font.charset_label")))
+        # the font's glyphs, under the viewport: add characters, pick the one to draw
+        glyphs_frame = QFrame()
+        glyphs_frame.setObjectName("ViewportFooter")
+        glyphs_col = QVBoxLayout(glyphs_frame)
+        glyphs_col.setContentsMargins(6, 4, 6, 6)
+        canvas_col.addWidget(glyphs_frame)
+        glyphs_col.addWidget(section_title(tr("font.charset_label")))
 
         add_row = QHBoxLayout()
         self.edit_add_chars = QLineEdit()
@@ -250,7 +257,7 @@ class FontEditorWidget(QWidget):
         self.btn_remove_char.clicked.connect(self._action_remove_current_char)
         add_row.addWidget(self.btn_remove_char)
         add_row.addStretch()
-        canvas_col.addLayout(add_row)
+        glyphs_col.addLayout(add_row)
 
         group_row = QHBoxLayout()
         group_row.addWidget(QLabel(tr("font.add_group_label")))
@@ -260,15 +267,16 @@ class FontEditorWidget(QWidget):
             btn.clicked.connect(lambda _checked, c=group_chars: self._action_add_chars(c))
             group_row.addWidget(btn)
         group_row.addStretch()
-        canvas_col.addLayout(group_row)
+        glyphs_col.addLayout(group_row)
 
         self.glyph_picker = GlyphPickerWidget()
         self.glyph_picker.glyph_selected.connect(self._on_glyph_selected)
-        canvas_col.addWidget(self.glyph_picker)
+        glyphs_col.addWidget(self.glyph_picker)
 
-        root.addLayout(canvas_col, stretch=1)
-
-        side = QVBoxLayout()
+        inspector, pages = inspector_panel()
+        main_page = InspectorPage(tr("font.inspector_title"))
+        pages.addWidget(main_page)
+        side = main_page.content_layout()
         form = QFormLayout()
         self.spin_glyph_px = QSpinBox()
         self.spin_glyph_px.setRange(MIN_GLYPH_PX, MAX_GLYPH_PX)
@@ -290,13 +298,19 @@ class FontEditorWidget(QWidget):
         form.addRow(tr("font.palette_label"), self.lbl_palette)
         side.addLayout(form)
 
-        side.addWidget(QLabel(tr("font.palette_hint")))
+        palette_page = InspectorPage(tr("sprite.inspector_palette"))
+        pages.addWidget(palette_page)
+        palette_hint = QLabel(tr("font.palette_hint"))
+        set_role(palette_hint, "hint")
+        palette_hint.setWordWrap(True)
+        palette_page.content_layout().addWidget(palette_hint)
         self.grid = PaletteGridWidget()
         self.grid.slot_selected.connect(self._on_slot_selected)
-        side.addWidget(self.grid)
+        palette_page.content_layout().addWidget(self.grid)
 
-        preview_box = QGroupBox(tr("font.preview_group"))
-        preview_layout = QVBoxLayout(preview_box)
+        preview_page = InspectorPage(tr("font.preview_group"))
+        pages.addWidget(preview_page)
+        preview_layout = preview_page.content_layout()
         self.edit_preview_text = QLineEdit("Hello 123!")
         self.edit_preview_text.textChanged.connect(self._refresh_preview)
         preview_layout.addWidget(self.edit_preview_text)
@@ -307,9 +321,10 @@ class FontEditorWidget(QWidget):
         preview_scroll.setFixedHeight(90)
         preview_scroll.setWidget(self.preview_canvas)
         preview_layout.addWidget(preview_scroll)
-        side.addWidget(preview_box)
-        side.addStretch()
-        root.addLayout(side)
+        pages.addStretch(1)
+
+        self.hierarchy = AssetHierarchy(self.combo_font, "font.hier_title", icon_for=None)
+        outer.addWidget(engine_splitter(self.hierarchy, center, inspector, sizes=[220, 820, 360]), stretch=1)
 
     # ------------------------------------------------------------------
     # Internal helpers

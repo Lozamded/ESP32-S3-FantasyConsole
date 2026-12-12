@@ -18,14 +18,13 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
     QFormLayout,
-    QGroupBox,
+    QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
     QMenu,
     QMessageBox,
     QPushButton,
-    QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -69,6 +68,17 @@ from turtlestudio.tiles import (
     validate_tileset_id,
     write_tileset_json,
 )
+from turtlestudio.engine_ui import (
+    AssetHierarchy,
+    InspectorPage,
+    ZoomController,
+    bar_frame,
+    below_viewport_row,
+    engine_splitter,
+    inspector_panel,
+    section_title,
+    viewport_panel,
+)
 from turtlestudio.theme import set_role
 
 
@@ -106,7 +116,7 @@ class TileCanvas(QWidget):
         self.update()
 
     def set_zoom(self, zoom: int) -> None:
-        self.zoom = max(4, min(48, zoom))
+        self.zoom = max(1, min(48, zoom))
         self._update_minimum_size()
         self.update()
 
@@ -121,7 +131,8 @@ class TileCanvas(QWidget):
         self.update()
 
     def _update_minimum_size(self) -> None:
-        self.setMinimumSize(self.tile_px * self.zoom, self.tile_px * self.zoom)
+        # a fixed size, so the engine viewport (engine_ui.EngineViewport) centres it
+        self.setFixedSize(self.tile_px * self.zoom, self.tile_px * self.zoom)
 
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
@@ -269,10 +280,8 @@ class TilesetEditorWidget(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(6, 6, 6, 6)
 
-        top_row = QHBoxLayout()
-        top_row.addWidget(QLabel(tr("tileset.label")))
+        top_bar, top_row = bar_frame()
         self.combo_tileset = QComboBox()
-        self.combo_tileset.setMinimumWidth(180)
         self.combo_tileset.currentTextChanged.connect(self._on_tileset_combo_changed)
         top_row.addWidget(self.combo_tileset)
         self.btn_new = QPushButton(tr("common.new"))
@@ -291,22 +300,14 @@ class TilesetEditorWidget(QWidget):
         self.lbl_status = QLabel("")
         set_role(self.lbl_status, "muted")
         top_row.addWidget(self.lbl_status)
-        outer.addLayout(top_row)
+        outer.addWidget(top_bar)
 
-        root = QHBoxLayout()
-        outer.addLayout(root, stretch=1)
-
-        canvas_col = QVBoxLayout()
         self.canvas = TileCanvas()
         self.canvas.set_on_paint(self._mark_dirty)
         self.canvas.set_on_stroke_finished(self._commit_history)
         self.canvas.tool_context_menu_requested.connect(self._on_canvas_context_menu)
-        canvas_scroll = QScrollArea()
-        canvas_scroll.setWidgetResizable(True)
-        canvas_scroll.setWidget(self.canvas)
-        canvas_col.addWidget(canvas_scroll, stretch=1)
-
-        tools = QHBoxLayout()
+        # Hierarchy | Viewport (tools, canvas) | Inspector
+        center, canvas_col, tools, self.viewport = viewport_panel(self.canvas, hint=tr("viewport.paint_hint"))
         self.btn_pencil = QPushButton(tr("common.pencil"))
         self.btn_pencil.setIcon(_tool_icon("pencil"))
         self.btn_pencil.setIconSize(QSize(18, 18))
@@ -338,12 +339,13 @@ class TilesetEditorWidget(QWidget):
         self.lbl_current_tool_icon.setFixedSize(26, 26)
         tools.addWidget(self.lbl_current_tool_icon)
         self._update_current_tool_icon()
-        tools.addWidget(QLabel(tr("common.zoom")))
-        self.zoom_spin = QSpinBox()
-        self.zoom_spin.setRange(4, 48)
-        self.zoom_spin.setValue(16)
-        self.zoom_spin.valueChanged.connect(self.canvas.set_zoom)
-        tools.addWidget(self.zoom_spin)
+        tools.addSpacing(8)
+        self.zoom = ZoomController(
+            self.viewport, zoom_min=4, zoom_max=48, initial=16,
+            content_size=lambda: (self.canvas.tile_px, self.canvas.tile_px), apply=self.canvas.set_zoom,
+        )
+        self.canvas.set_zoom(16)
+        self.zoom.add_to(tools)
         tools.addSpacing(8)
         self.btn_copy_tile = QPushButton(tr("tileset.copy_tile"))
         self.btn_copy_tile.clicked.connect(self._action_copy_tile)
@@ -352,10 +354,15 @@ class TilesetEditorWidget(QWidget):
         self.btn_paste_tile.clicked.connect(self._action_paste_tile)
         tools.addWidget(self.btn_paste_tile)
         tools.addStretch()
-        canvas_col.addLayout(tools)
 
+        # the tileset's tiles, under the viewport: pick the one to draw, add / remove
+        tiles_frame = QFrame()
+        tiles_frame.setObjectName("ViewportFooter")
+        tiles_col = QVBoxLayout(tiles_frame)
+        tiles_col.setContentsMargins(6, 4, 6, 6)
+        canvas_col.addWidget(tiles_frame)
         tile_row = QHBoxLayout()
-        tile_row.addWidget(QLabel(tr("tileset.tiles_label")))
+        tile_row.addWidget(section_title(tr("tileset.tiles_label")))
         self.btn_add_tile = QPushButton(tr("tileset.add_tile"))
         self.btn_add_tile.clicked.connect(self._action_add_tile)
         tile_row.addWidget(self.btn_add_tile)
@@ -363,15 +370,16 @@ class TilesetEditorWidget(QWidget):
         self.btn_del_tile.clicked.connect(self._action_remove_tile)
         tile_row.addWidget(self.btn_del_tile)
         tile_row.addStretch()
-        canvas_col.addLayout(tile_row)
+        tiles_col.addLayout(tile_row)
 
         self.tile_strip = TilePickerWidget()
         self.tile_strip.tile_selected.connect(self._on_tile_selected)
-        canvas_col.addWidget(self.tile_strip)
+        tiles_col.addWidget(self.tile_strip)
 
-        root.addLayout(canvas_col, stretch=1)
-
-        side = QVBoxLayout()
+        inspector, pages = inspector_panel()
+        main_page = InspectorPage(tr("tileset.inspector_title"))
+        pages.addWidget(main_page)
+        side = main_page.content_layout()
         form = QFormLayout()
         self.spin_tile_px = QSpinBox()
         self.spin_tile_px.setRange(MIN_TILE_PX, MAX_TILE_PX)
@@ -388,13 +396,20 @@ class TilesetEditorWidget(QWidget):
         form.addRow(tr("tileset.palette_label"), self.lbl_palette)
         side.addLayout(form)
 
-        side.addWidget(QLabel(tr("tileset.palette_hint")))
+        palette_page = InspectorPage(tr("sprite.inspector_palette"))
+        pages.addWidget(palette_page)
+        palette_hint = QLabel(tr("tileset.palette_hint"))
+        set_role(palette_hint, "hint")
+        palette_hint.setWordWrap(True)
+        palette_page.content_layout().addWidget(palette_hint)
         self.grid = PaletteGridWidget()
         self.grid.slot_selected.connect(self._on_slot_selected)
-        side.addWidget(self.grid)
+        palette_page.content_layout().addWidget(self.grid)
 
-        coll_box = QGroupBox(tr("tileset.collision_group"))
-        coll_form = QFormLayout(coll_box)
+        coll_page = InspectorPage(tr("tileset.collision_group"))
+        pages.addWidget(coll_page)
+        coll_form = QFormLayout()
+        coll_page.content_layout().addLayout(coll_form)
         self.combo_coll_kind = QComboBox()
         self.combo_coll_kind.addItems(list(TILE_COLLISION_KINDS))
         self.combo_coll_kind.currentTextChanged.connect(self._on_collision_changed)
@@ -430,10 +445,10 @@ class TilesetEditorWidget(QWidget):
         self.combo_oneway_dir.addItems(list(TILE_ONEWAY_DIRECTIONS))
         self.combo_oneway_dir.currentTextChanged.connect(self._on_collision_changed)
         coll_form.addRow(tr("tileset.direction"), self.combo_oneway_dir)
+        pages.addStretch(1)
 
-        side.addWidget(coll_box)
-        side.addStretch()
-        root.addLayout(side)
+        self.hierarchy = AssetHierarchy(self.combo_tileset, "tileset.hier_title", icon_for=None)
+        outer.addWidget(engine_splitter(self.hierarchy, center, inspector, sizes=[220, 820, 360]), stretch=1)
 
     # ------------------------------------------------------------------
     # Internal helpers

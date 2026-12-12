@@ -166,6 +166,8 @@ class MainWindow(QMainWindow):
                 a.setShortcut(shortcut)
             a.triggered.connect(slot)
             bar.addAction(a)
+            # also on the window: a hidden toolbar's shortcuts don't fire (Maximize hides it)
+            self.addAction(a)
             return a
 
         action("new", self._action_new_project)
@@ -269,6 +271,7 @@ class MainWindow(QMainWindow):
 
         self.scene_editor = SceneEditorWidget(Path("."))
         self.scene_editor.request_open_gui_layer.connect(self._on_scene_request_open_gui_layer)
+        self.scene_editor.maximize_toggled.connect(self._on_scene_maximize_toggled)
         self.center_stack.addWidget(self.scene_editor)
 
         self.play_widget = PlayWidget(Path("."))
@@ -336,6 +339,25 @@ class MainWindow(QMainWindow):
         # others; bind both explicitly so Ctrl+Y always works regardless of platform.
         redo_sc_y = QShortcut(QKeySequence("Ctrl+Y"), self)
         redo_sc_y.activated.connect(self._action_redo)
+        # the scene editor's Maximize: F11 toggles it (on the Scene tab), Esc leaves it
+        max_sc = QShortcut(QKeySequence("F11"), self)
+        max_sc.activated.connect(self._action_toggle_scene_maximize)
+        self._unmax_sc = QShortcut(QKeySequence("Esc"), self)
+        self._unmax_sc.setEnabled(False)
+        self._unmax_sc.activated.connect(lambda: self.scene_editor.set_maximized(False))
+
+    def _action_toggle_scene_maximize(self) -> None:
+        if self.project is not None and self.center_stack.currentWidget() is self.scene_editor:
+            self.scene_editor.set_maximized(not self.scene_editor.btn_maximize.isChecked())
+
+    def _on_scene_maximize_toggled(self, on: bool) -> None:
+        """Maximize hides the window's chrome (menu, toolbar, tabs, asset tree) so the
+        scene editor takes the whole window; Esc or F11 brings it back."""
+        self.menuBar().setVisible(not on)
+        self.main_toolbar.setVisible(not on)
+        self.workspace_tabs.setVisible(not on)
+        self.project_tree.setVisible(not on and self.act_assets.isChecked())
+        self._unmax_sc.setEnabled(on)
 
     def _action_undo(self) -> None:
         widget = self.center_stack.currentWidget()
@@ -418,6 +440,8 @@ class MainWindow(QMainWindow):
         self.workspace_tabs.select(TabKind.EXPORT)
 
     def _on_workspace_tab_selected(self, ref: TabRef) -> None:
+        if ref.kind != TabKind.SCENE_EDITOR:
+            self.scene_editor.set_maximized(False)
         # Leaving via the tab bar bypasses the dialogue editor's own flush points
         # for in-flight translation CSV edits; commit them before switching.
         self.dialogue_editor.flush_pending_translation_edits()

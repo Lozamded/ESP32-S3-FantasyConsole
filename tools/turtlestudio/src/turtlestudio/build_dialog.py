@@ -11,8 +11,8 @@ from pathlib import Path
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QFormLayout,
     QFileDialog,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -36,7 +36,8 @@ from turtlestudio.i18n import tr
 from turtlestudio.palette_policy import TRANSPARENT_PALETTE_INDEX
 from turtlestudio.project import manifest_path
 from turtlestudio.verify_package import verify_package_dir
-from turtlestudio.theme import compact, set_role
+from turtlestudio.engine_ui import InspectorPage, bar_frame, engine_splitter, inspector_panel, side_panel
+from turtlestudio.theme import compact
 
 _VALID_LUA_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _GV_TYPES = ("int", "float", "string", "bool")
@@ -160,41 +161,60 @@ class BuildDialogWidget(QWidget):
     # ------------------------------------------------------------------
 
     def _build_ui(self) -> None:
+        """Engine-style: a bar with Export (and its options), the build output as a
+        console in the middle, and the cartridge's settings in the Inspector."""
         outer = QVBoxLayout(self)
         outer.setContentsMargins(6, 6, 6, 6)
+        outer.setSpacing(6)
 
-        name_row = QHBoxLayout()
-        name_row.addWidget(QLabel(tr("build.name_label")))
+        top_bar, btn_row = bar_frame()
+        self.btn_export = QPushButton("⇩  " + tr("build.export_button"))
+        self.btn_export.setObjectName("PlayAction")
+        self.btn_export.clicked.connect(self._action_export)
+        btn_row.addWidget(self.btn_export)
+        self.btn_open_folder = QPushButton(tr("build.open_folder"))
+        self.btn_open_folder.clicked.connect(self._action_open_folder)
+        btn_row.addWidget(self.btn_open_folder)
+        btn_row.addSpacing(12)
+        self.chk_clean = QCheckBox(tr("build.clean_checkbox"))
+        self.chk_clean.setChecked(True)
+        btn_row.addWidget(self.chk_clean)
+        btn_row.addStretch()
+        outer.addWidget(top_bar)
+
+        # --- centre: the build output ---
+        output, o_body = side_panel("ViewportPanel", tr("build.output_title"), 300)
+        o_body.setContentsMargins(0, 0, 0, 0)
+        self.log = QPlainTextEdit()
+        self.log.setObjectName("Console")
+        self.log.setReadOnly(True)
+        o_body.addWidget(self.log, stretch=1)
+
+        # --- inspector: cartridge settings, global variables ---
+        inspector, pages = inspector_panel(400)
+        cart_page = InspectorPage(tr("build.cartridge_title"))
+        pages.addWidget(cart_page)
+        form = QFormLayout()
+        cart_page.content_layout().addLayout(form)
         self.edit_name = QLineEdit()
         self.edit_name.editingFinished.connect(self._on_name_edited)
-        name_row.addWidget(self.edit_name, stretch=1)
-        name_row.addWidget(QLabel(tr("build.short_name_label")))
+        form.addRow(tr("build.name_label"), self.edit_name)
         self.edit_shortname = QLineEdit()
         self.edit_shortname.editingFinished.connect(self._on_shortname_edited)
-        name_row.addWidget(self.edit_shortname, stretch=1)
-        outer.addLayout(name_row)
-
+        form.addRow(tr("build.short_name_label"), self.edit_shortname)
         out_row = QHBoxLayout()
-        out_row.addWidget(QLabel(tr("build.output_label")))
         self.edit_output = QLineEdit()
         out_row.addWidget(self.edit_output, stretch=1)
         self.btn_browse = QPushButton(tr("build.browse"))
         self.btn_browse.clicked.connect(self._action_browse_output)
         out_row.addWidget(self.btn_browse)
-        outer.addLayout(out_row)
-
-        scene_row = QHBoxLayout()
-        scene_row.addWidget(QLabel(tr("build.initial_scene_label")))
+        form.addRow(tr("build.output_label"), out_row)
         self.combo_scene = QComboBox()
-        self.combo_scene.setMinimumWidth(160)
-        scene_row.addWidget(self.combo_scene)
-        scene_row.addStretch()
-        outer.addLayout(scene_row)
+        form.addRow(tr("build.initial_scene_label"), self.combo_scene)
 
-        # --- Global variables section ---
-        gv_group = QGroupBox(tr("build.global_vars_group"))
-        gv_outer = QVBoxLayout(gv_group)
-        gv_outer.setContentsMargins(6, 6, 6, 6)
+        gv_page = InspectorPage(tr("build.global_vars_group"))
+        pages.addWidget(gv_page)
+        gv_outer = gv_page.content_layout()
         gv_outer.setSpacing(4)
 
         hdr_row = QHBoxLayout()
@@ -206,7 +226,7 @@ class BuildDialogWidget(QWidget):
 
         self._gv_scroll = QScrollArea()
         self._gv_scroll.setWidgetResizable(True)
-        self._gv_scroll.setMaximumHeight(140)
+        self._gv_scroll.setMinimumHeight(140)
         self._gv_container = QWidget()
         self._gv_layout = QVBoxLayout(self._gv_container)
         self._gv_layout.setContentsMargins(0, 0, 0, 0)
@@ -218,28 +238,9 @@ class BuildDialogWidget(QWidget):
         btn_add = QPushButton(tr("build.gv_add"))
         btn_add.clicked.connect(self._action_add_global_var)
         gv_outer.addWidget(btn_add)
+        pages.addStretch(1)
 
-        outer.addWidget(gv_group)
-        # --------------------------------
-
-        self.chk_clean = QCheckBox(tr("build.clean_checkbox"))
-        self.chk_clean.setChecked(True)
-        outer.addWidget(self.chk_clean)
-
-        btn_row = QHBoxLayout()
-        self.btn_export = QPushButton(tr("build.export_button"))
-        self.btn_export.clicked.connect(self._action_export)
-        btn_row.addWidget(self.btn_export)
-        self.btn_open_folder = QPushButton(tr("build.open_folder"))
-        self.btn_open_folder.clicked.connect(self._action_open_folder)
-        btn_row.addWidget(self.btn_open_folder)
-        btn_row.addStretch()
-        outer.addLayout(btn_row)
-
-        self.log = QPlainTextEdit()
-        self.log.setReadOnly(True)
-        set_role(self.log, "mono")
-        outer.addWidget(self.log, stretch=1)
+        outer.addWidget(engine_splitter(output, inspector, sizes=[900, 460]), stretch=1)
 
     # ------------------------------------------------------------------
     # Global vars helpers

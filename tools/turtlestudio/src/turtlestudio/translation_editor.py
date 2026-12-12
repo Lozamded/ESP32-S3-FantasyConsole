@@ -15,6 +15,7 @@ from pathlib import Path
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor
 from PyQt6.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
@@ -41,6 +42,14 @@ from turtlestudio.translations_data import (
     read_table,
     write_table,
 )
+from turtlestudio.engine_ui import (
+    bar_frame,
+    engine_splitter,
+    filter_box,
+    hierarchy_list,
+    section_title,
+    side_panel,
+)
 from turtlestudio.theme import set_role
 
 # Translucent tints so they read on both light and dark Qt styles.
@@ -53,7 +62,8 @@ _State = tuple[list[str], list[list[str]]]
 
 
 class TranslationEditorWidget(QWidget):
-    """File list of translations/*.csv on the left, a key/language grid on the right."""
+    """Laid out like the other engine-style editors: Hierarchy (translations/*.csv) |
+    the open file's key/language grid, with its tools bar."""
 
     saved = pyqtSignal(Path)
 
@@ -68,8 +78,7 @@ class TranslationEditorWidget(QWidget):
         self._charset: set[str] | None = None
         self._history = SnapshotHistory()
 
-        self.file_list = QListWidget()
-        self.file_list.setMaximumWidth(220)
+        self.file_list = hierarchy_list()
         self.file_list.currentItemChanged.connect(self._on_file_selected)
 
         self.btn_new_file = QPushButton(tr("translation.new_file"))
@@ -81,8 +90,9 @@ class TranslationEditorWidget(QWidget):
         file_btn_row.addWidget(self.btn_new_file)
         file_btn_row.addWidget(self.btn_delete_file)
 
-        file_col = QVBoxLayout()
-        file_col.addWidget(QLabel(f"{TRANSLATIONS_DIR}/*.csv"))
+        hierarchy, file_col = side_panel("HierarchyPanel", tr("scene.panel_hierarchy"), 200)
+        file_col.addWidget(section_title(f"{TRANSLATIONS_DIR}/*.csv"))
+        file_col.addWidget(filter_box(self.file_list, tr("scene.object_filter_placeholder")))
         file_col.addWidget(self.file_list, stretch=1)
         file_col.addLayout(file_btn_row)
 
@@ -109,12 +119,11 @@ class TranslationEditorWidget(QWidget):
         self.btn_save = QPushButton(tr("translation.save"))
         self.btn_save.clicked.connect(self.save)
 
-        table_btn_row = QHBoxLayout()
+        table_bar, table_btn_row = bar_frame("ViewportBar")
         for w in (self.btn_add_row, self.btn_remove_row, self.btn_add_language, self.btn_remove_language):
             table_btn_row.addWidget(w)
         table_btn_row.addStretch()
         table_btn_row.addWidget(self.filter_edit)
-        table_btn_row.addWidget(self.btn_save)
 
         self.issues_label = QLabel()
         set_role(self.issues_label, "attention")
@@ -124,16 +133,26 @@ class TranslationEditorWidget(QWidget):
         self.status_label = QLabel(tr("translation.no_project"))
         set_role(self.status_label, "hint")
 
-        table_col = QVBoxLayout()
-        table_col.addLayout(table_btn_row)
-        table_col.addWidget(self.table, stretch=1)
-        table_col.addWidget(self.issues_label)
-        table_col.addWidget(self.status_label)
+        top_bar, top_row = bar_frame()
+        top_row.addWidget(self.btn_save)
+        top_row.addStretch()
+        top_row.addWidget(self.status_label)
 
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.addLayout(file_col)
-        layout.addLayout(table_col, stretch=1)
+        center = QFrame()
+        center.setObjectName("ViewportPanel")
+        table_col = QVBoxLayout(center)
+        table_col.setContentsMargins(0, 0, 0, 0)
+        table_col.setSpacing(0)
+        table_col.addWidget(table_bar)
+        table_col.addWidget(self.table, stretch=1)
+        self.issues_label.setContentsMargins(8, 4, 8, 4)
+        table_col.addWidget(self.issues_label)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setSpacing(6)
+        layout.addWidget(top_bar)
+        layout.addWidget(engine_splitter(hierarchy, center, sizes=[220, 1100]), stretch=1)
 
         self._set_table_enabled(False)
 

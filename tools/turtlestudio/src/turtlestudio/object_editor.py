@@ -5,22 +5,23 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPen
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFormLayout,
-    QGroupBox,
+    QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QPushButton,
-    QScrollArea,
     QSpinBox,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -30,6 +31,18 @@ from turtlestudio.sprite_picker_dialog import SpritePickerDialog
 
 from turtlestudio.build import hex_line_to_rgb01, load_palette_lines
 from turtlestudio.edit_history import SnapshotHistory
+from turtlestudio.engine_ui import (
+    EngineViewport,
+    InspectorPage,
+    ZoomController,
+    bar_frame,
+    filter_box,
+    hierarchy_list,
+    inspector_scroll,
+    section_title,
+    side_panel,
+)
+from turtlestudio.scene_editor import _object_list_icon
 from turtlestudio.i18n import tr
 from turtlestudio.objects import (
     OBJECT_COLLISION_MODE_AABB,
@@ -81,6 +94,11 @@ def _load_sprite_preview(project_root: Path, sprite_id: str) -> dict[str, Any] |
     return {"rows": rows, "colors": colors, "pw": pw, "ph": ph, "origin_x": ox, "origin_y": oy}
 
 
+# the preview's zoom steps (whole numbers: pixel-perfect)
+ZOOM_MIN = 2
+ZOOM_MAX = 48
+
+
 class ObjectPreviewCanvas(QWidget):
     """Sprite preview with an origin marker and a draggable AABB collision overlay."""
 
@@ -116,7 +134,7 @@ class ObjectPreviewCanvas(QWidget):
         self.update()
 
     def set_zoom(self, zoom: int) -> None:
-        self.zoom = max(2, min(48, zoom))
+        self.zoom = max(ZOOM_MIN, min(ZOOM_MAX, zoom))
         self._update_minimum_size()
         self.update()
 
@@ -130,7 +148,8 @@ class ObjectPreviewCanvas(QWidget):
         self.update()
 
     def _update_minimum_size(self) -> None:
-        self.setMinimumSize(max(1, self.pw) * self.zoom, max(1, self.ph) * self.zoom)
+        # a fixed size, so the engine viewport (engine_ui.EngineViewport) centres it
+        self.setFixedSize(max(1, self.pw) * self.zoom, max(1, self.ph) * self.zoom)
 
     def _to_canvas_row(self, y: int) -> int:
         """Origin-relative sprite-space y (up) -> pixel row from the top."""
@@ -404,6 +423,7 @@ class ObjectEditorWidget(QWidget):
         stems = list_object_json_stems(self.project_root)
         self.combo_object.addItems(stems)
         self.combo_object.blockSignals(False)
+        self._rebuild_hierarchy()
         if stems:
             target = current if current in stems else stems[0]
             idx = self.combo_object.findText(target)
@@ -426,14 +446,20 @@ class ObjectEditorWidget(QWidget):
     # ------------------------------------------------------------------
 
     def _build_ui(self) -> None:
+        """Laid out like a game engine (styled by theme.py): a top bar, then
+        Hierarchy (the project's objects) | Viewport (the sprite with its origin and
+        collision) | Inspector (the selected object's fields, animations, collision)."""
         outer = QVBoxLayout(self)
         outer.setContentsMargins(6, 6, 6, 6)
+        outer.setSpacing(6)
 
-        top_row = QHBoxLayout()
-        top_row.addWidget(QLabel(tr("object.label")))
+        top_bar, top_row = bar_frame()
+        # the combo stays the model of which object is open (refresh/open use it); the
+        # hierarchy list mirrors it, so it's hidden
         self.combo_object = QComboBox()
-        self.combo_object.setMinimumWidth(180)
         self.combo_object.currentTextChanged.connect(self._on_object_combo_changed)
+        self.combo_object.currentIndexChanged.connect(self._sync_hierarchy_selection)
+        self.combo_object.setVisible(False)
         top_row.addWidget(self.combo_object)
         self.btn_browse_object = QPushButton(tr("object.browse"))
         self.btn_browse_object.clicked.connect(self._action_browse_object)
@@ -448,32 +474,70 @@ class ObjectEditorWidget(QWidget):
         self.lbl_status = QLabel("")
         set_role(self.lbl_status, "muted")
         top_row.addWidget(self.lbl_status)
-        outer.addLayout(top_row)
+        outer.addWidget(top_bar)
 
-        root = QHBoxLayout()
-        outer.addLayout(root, stretch=1)
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(False)
+        outer.addWidget(splitter, stretch=1)
 
-        canvas_col = QVBoxLayout()
+        # ---- hierarchy: the project's objects ----
+        hierarchy, h_body = side_panel("HierarchyPanel", tr("scene.panel_hierarchy"), 200)
+        self.list_objects = hierarchy_list()
+        self.list_objects.setIconSize(QSize(20, 20))
+        self.list_objects.currentRowChanged.connect(self._on_hierarchy_row_changed)
+        self.lbl_hier_objects = section_title(tr("object.hier_objects", n=0))
+        h_body.addWidget(self.lbl_hier_objects)
+        h_body.addWidget(filter_box(self.list_objects, tr("scene.object_filter_placeholder")))
+        h_body.addWidget(self.list_objects, stretch=1)
+        splitter.addWidget(hierarchy)
+
+        # ---- viewport: the sprite, its origin and collision ----
+        center = QFrame()
+        center.setObjectName("ViewportPanel")
+        center_col = QVBoxLayout(center)
+        center_col.setContentsMargins(0, 0, 0, 0)
+        center_col.setSpacing(0)
+        viewport_bar, tools = bar_frame("ViewportBar")
+        center_col.addWidget(viewport_bar)
         self.canvas = ObjectPreviewCanvas()
         self.canvas.collision_dragged.connect(self._on_preview_collision_dragged)
         self.canvas.collision_drag_finished.connect(self._on_preview_collision_drag_finished)
-        canvas_scroll = QScrollArea()
-        canvas_scroll.setWidgetResizable(True)
-        canvas_scroll.setWidget(self.canvas)
-        canvas_col.addWidget(canvas_scroll, stretch=1)
-
-        tools = QHBoxLayout()
-        tools.addWidget(QLabel(tr("common.zoom")))
-        self.zoom_spin = QSpinBox()
-        self.zoom_spin.setRange(2, 48)
-        self.zoom_spin.setValue(12)
-        self.zoom_spin.valueChanged.connect(self.canvas.set_zoom)
-        tools.addWidget(self.zoom_spin)
+        self.viewport = EngineViewport()
+        self.viewport.setWidget(self.canvas)
+        center_col.addWidget(self.viewport, stretch=1)
+        self.zoom = ZoomController(
+            self.viewport,
+            zoom_min=ZOOM_MIN,
+            zoom_max=ZOOM_MAX,
+            initial=self.canvas.zoom,
+            content_size=lambda: (self.canvas.pw, self.canvas.ph),
+            apply=self.canvas.set_zoom,
+        )
+        self.zoom.add_to(tools)
         tools.addStretch()
-        canvas_col.addLayout(tools)
-        root.addLayout(canvas_col, stretch=1)
+        hint = QLabel(tr("object.collision_drag_hint"))
+        hint.setObjectName("ViewportHint")
+        hint.setWordWrap(True)
+        center_col.addWidget(hint)
+        splitter.addWidget(center)
 
-        side = QVBoxLayout()
+        # ---- inspector: the object, its animations and collision, one under another ----
+        inspector, i_body = side_panel("InspectorPanel", tr("scene.panel_inspector"), 340)
+        i_body.setContentsMargins(0, 0, 0, 0)
+        pages = QWidget()
+        pages_col = QVBoxLayout(pages)
+        pages_col.setContentsMargins(0, 0, 0, 0)
+        pages_col.setSpacing(0)
+        i_body.addWidget(inspector_scroll(pages), stretch=1)
+        splitter.addWidget(inspector)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setStretchFactor(2, 0)
+        splitter.setSizes([230, 800, 380])
+
+        object_page = InspectorPage(tr("object.inspector_object"))
+        pages_col.addWidget(object_page)
+        side = object_page.content_layout()
         form = QFormLayout()
         self.lbl_object_id = QLabel("—")
         form.addRow(tr("object.id_label"), self.lbl_object_id)
@@ -493,8 +557,9 @@ class ObjectEditorWidget(QWidget):
         form.addRow(tr("object.script_label"), self.edit_script)
         side.addLayout(form)
 
-        anim_box = QGroupBox(tr("object.animations_group"))
-        anim_layout = QVBoxLayout(anim_box)
+        anim_page = InspectorPage(tr("object.animations_group"))
+        pages_col.addWidget(anim_page)
+        anim_layout = anim_page.content_layout()
         self.list_animations = QListWidget()
         self.list_animations.currentRowChanged.connect(self._on_animation_selected)
         self.list_animations.itemDoubleClicked.connect(lambda _: self._action_change_anim_sprite())
@@ -511,10 +576,10 @@ class ObjectEditorWidget(QWidget):
         self.btn_remove_animation.clicked.connect(self._action_remove_animation)
         anim_btn_row.addWidget(self.btn_remove_animation)
         anim_layout.addLayout(anim_btn_row)
-        side.addWidget(anim_box)
 
-        coll_box = QGroupBox(tr("object.collision_group"))
-        coll_layout = QVBoxLayout(coll_box)
+        coll_page = InspectorPage(tr("object.collision_group"))
+        pages_col.addWidget(coll_page)
+        coll_layout = coll_page.content_layout()
         self.chk_has_collision = QCheckBox(tr("object.has_collision"))
         self.chk_has_collision.toggled.connect(self._on_has_collision_toggled)
         coll_layout.addWidget(self.chk_has_collision)
@@ -558,10 +623,33 @@ class ObjectEditorWidget(QWidget):
         self.chk_solid = QCheckBox(tr("object.solid"))
         self.chk_solid.toggled.connect(self._on_solid_toggled)
         coll_layout.addWidget(self.chk_solid)
+        pages_col.addStretch(1)
 
-        side.addWidget(coll_box)
-        side.addStretch()
-        root.addLayout(side)
+    # ------------------------------------------------------------------
+    # Hierarchy (mirrors combo_object)
+    # ------------------------------------------------------------------
+
+    def _rebuild_hierarchy(self) -> None:
+        self.list_objects.blockSignals(True)
+        self.list_objects.clear()
+        for i in range(self.combo_object.count()):
+            stem = self.combo_object.itemText(i)
+            item = QListWidgetItem(_object_list_icon(self.project_root, stem), stem)
+            self.list_objects.addItem(item)
+        self.list_objects.blockSignals(False)
+        self.lbl_hier_objects.setText(tr("object.hier_objects", n=self.combo_object.count()))
+        self._sync_hierarchy_selection()
+
+    def _sync_hierarchy_selection(self, *_args: object) -> None:
+        if self.list_objects.count() != self.combo_object.count():
+            return  # the list is being rebuilt
+        self.list_objects.blockSignals(True)
+        self.list_objects.setCurrentRow(self.combo_object.currentIndex())
+        self.list_objects.blockSignals(False)
+
+    def _on_hierarchy_row_changed(self, row: int) -> None:
+        if 0 <= row < self.combo_object.count() and row != self.combo_object.currentIndex():
+            self.combo_object.setCurrentIndex(row)
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -581,6 +669,7 @@ class ObjectEditorWidget(QWidget):
         info = _load_sprite_preview(self.project_root, sprite_id)
         if info is not None:
             self.canvas.set_sprite(info)
+            self.zoom.apply_fit()
 
     def _refresh_collision_form(self) -> None:
         self._suspend = True

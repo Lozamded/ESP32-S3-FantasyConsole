@@ -15,10 +15,11 @@ import json
 from pathlib import Path
 from typing import Any
 
-from PyQt6.QtCore import QMimeData, QPointF, QRectF, QSettings, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QDrag, QIcon, QImage, QMouseEvent, QPainter, QPen, QPixmap, QPolygonF
+from PyQt6.QtCore import QEvent, QMimeData, QPointF, QRectF, QSettings, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QDrag, QIcon, QImage, QMouseEvent, QPainter, QPen, QPixmap, QPolygonF
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -56,6 +57,15 @@ from turtlestudio.backgrounds import (
 )
 from turtlestudio.build import load_palette_rgb01_for_preview
 from turtlestudio.edit_history import SnapshotHistory
+from turtlestudio.engine_ui import (
+    EngineViewport,
+    InspectorPage,
+    ZoomController,
+    fit_list_height,
+    inspector_scroll,
+    panel_title,
+    section_title,
+)
 from turtlestudio.fonts import (
     blit_text_scene,
     font_metrics_from_data,
@@ -164,7 +174,7 @@ from turtlestudio.tiles import (
     read_tileset_file,
     tileset_file_pixel_dimensions,
 )
-from turtlestudio.theme import TOKENS, color, compact, set_role
+from turtlestudio.theme import TOKENS, compact, set_role
 
 _ORIGIN_CROSS_RGB = (1.0, 0.9, 0.2)
 _SELECTION_FRAME_RGB = (0.2, 0.9, 1.0)
@@ -1110,73 +1120,11 @@ class TilePickerWidget(QListWidget):
         self.blockSignals(False)
 
 
-def _panel_title(text: str) -> QLabel:
-    """A side panel's title strip (Hierarchy, Inspector); styled by theme.py."""
-    label = QLabel(text)
-    label.setObjectName("PanelTitle")
-    return label
-
-
-def _section_title(text: str) -> QLabel:
-    """A small heading inside a panel (e.g. "Objects (3)" in the hierarchy)."""
-    label = QLabel(text)
-    label.setObjectName("SectionTitle")
-    return label
-
-
-class _InspectorPage(QWidget):
-    """One inspector page: a header naming what is selected, then its fields. Keeps
-    CollapsibleSection's content_layout() API, which the _build_*_group builders use."""
-
-    def __init__(self, title: str, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-        self.header = QLabel(title)
-        self.header.setObjectName("InspectorHeader")
-        outer.addWidget(self.header)
-        content = QWidget()
-        self._content_layout = QVBoxLayout(content)
-        self._content_layout.setContentsMargins(10, 8, 10, 10)
-        self._content_layout.setSpacing(6)
-        outer.addWidget(content)
-        outer.addStretch(1)
-
-    def content_layout(self) -> QVBoxLayout:
-        return self._content_layout
-
-
-class _SceneViewport(QScrollArea):
-    """The canvas's scroll area, drawn like an engine viewport: a checkerboard behind
-    the scene and a shadow + frame around it, the scene centred while it fits."""
-
-    _CELL = 8
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setObjectName("SceneViewport")
-        self.setWidgetResizable(True)
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        c = self._CELL
-        tile = QPixmap(2 * c, 2 * c)
-        tile.fill(color("surface"))
-        p = QPainter(tile)
-        p.fillRect(0, 0, c, c, color("surface_alt"))
-        p.fillRect(c, c, c, c, color("surface_alt"))
-        p.end()
-        self._checker = QBrush(tile)
-
-    def paintEvent(self, event) -> None:  # noqa: N802
-        p = QPainter(self.viewport())
-        p.fillRect(self.viewport().rect(), self._checker)
-        w = self.widget()
-        if w is not None and w.width() > 1:
-            r = w.geometry()
-            p.fillRect(r.translated(4, 5), QColor(0, 0, 0, 110))
-            p.setPen(QPen(color("border_strong"), 1))
-            p.drawRect(r.adjusted(-1, -1, 0, 0))
-        p.end()
+# the viewport's zoom steps (integer: pixel-perfect), and how close together arrow-key
+# nudges must be to count as one undo step
+ZOOM_MIN = 1
+ZOOM_MAX = 8
+NUDGE_MERGE_MS = 700
 
 
 class SceneCanvas(QWidget):
@@ -1190,6 +1138,7 @@ class SceneCanvas(QWidget):
     object_dropped = pyqtSignal(str, int, int)  # object id, scene-space x, y
     object_drag_enter = pyqtSignal(str)  # object id, so the owner can resolve a preview sprite
     tool_context_menu_requested = pyqtSignal(object)  # QPoint (global), avoids importing QPoint just for the hint
+    pan_requested = pyqtSignal(int, int)  # middle-drag: pixels moved (the viewport scrolls the other way)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1212,6 +1161,11 @@ class SceneCanvas(QWidget):
         self._drag_preview_pos: tuple[int, int] | None = None
         self.setMouseTracking(True)
         self.setAcceptDrops(True)
+        # clicking the canvas gives it the keyboard (arrows / Delete / zoom keys, see
+        # SceneEditorWidget.eventFilter)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        # middle-button drag pans the viewport, like an engine's (last global position)
+        self._pan_from: QPointF | None = None
 
     def set_drag_preview_sprite(self, pixmap: QPixmap | None, origin_x: int, origin_y: int) -> None:
         self._drag_preview_pixmap = pixmap
@@ -1230,7 +1184,7 @@ class SceneCanvas(QWidget):
         self.update()
 
     def set_zoom(self, zoom: int) -> None:
-        self.zoom = max(1, min(6, zoom))
+        self.zoom = max(ZOOM_MIN, min(ZOOM_MAX, zoom))
         self.setFixedSize(max(1, self._fw) * self.zoom, max(1, self._fh) * self.zoom)
         self.update()
 
@@ -1284,6 +1238,10 @@ class SceneCanvas(QWidget):
         return x_img, (self._fh - 1) - y_img
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self._pan_from = event.globalPosition()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            return
         if event.button() != Qt.MouseButton.LeftButton:
             return
         if not self.paintable and not self.object_mode:
@@ -1298,6 +1256,11 @@ class SceneCanvas(QWidget):
             self.object_drag_started.emit(*xy)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if self._pan_from is not None and event.buttons() & Qt.MouseButton.MiddleButton:
+            d = event.globalPosition() - self._pan_from
+            self._pan_from = event.globalPosition()
+            self.pan_requested.emit(int(d.x()), int(d.y()))
+            return
         if not (event.buttons() & Qt.MouseButton.LeftButton):
             return
         xy = self._scene_xy_at(event.position())
@@ -1309,6 +1272,10 @@ class SceneCanvas(QWidget):
             self.object_drag_moved.emit(*xy)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.MiddleButton:
+            self._pan_from = None
+            self.unsetCursor()
+            return
         was_drawing = self._drawing
         self._drawing = False
         if not was_drawing:
@@ -1525,6 +1492,8 @@ def hud_layer_stem(scene_id: str, side: str) -> str:
 class SceneEditorWidget(QWidget):
     saved = pyqtSignal(Path)
     request_open_gui_layer = pyqtSignal(str)
+    # the Maximize button: the main window hides its chrome while it's on
+    maximize_toggled = pyqtSignal(bool)
 
     def __init__(self, project_root: Path, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1645,6 +1614,7 @@ class SceneEditorWidget(QWidget):
         set_role(self.lbl_status, "muted")
         top_row.addWidget(self.lbl_status)
         outer.addWidget(scene_bar)
+        self.scene_bar = scene_bar
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setChildrenCollapsible(False)
@@ -1681,11 +1651,8 @@ class SceneEditorWidget(QWidget):
         self.btn_panel_hierarchy.setCheckable(True)
         canvas_tools.addWidget(self.btn_panel_hierarchy)
         canvas_tools.addSpacing(8)
-        canvas_tools.addWidget(QLabel(tr("common.zoom")))
-        self.spin_zoom = QSpinBox()
-        self.spin_zoom.setRange(1, 6)
-        self.spin_zoom.setValue(2)
-        canvas_tools.addWidget(self.spin_zoom)
+        zoom_slot = QHBoxLayout()  # the zoom controls go here once the viewport exists
+        canvas_tools.addLayout(zoom_slot)
         canvas_tools.addSpacing(12)
         self.btn_mode_editor = QPushButton(tr("scene.mode_editor"))
         self.btn_mode_editor.setCheckable(True)
@@ -1700,6 +1667,12 @@ class SceneEditorWidget(QWidget):
         canvas_tools.addWidget(self.btn_mode_editor)
         canvas_tools.addWidget(self.btn_mode_draw)
         canvas_tools.addStretch()
+        self.btn_maximize = QToolButton()
+        self.btn_maximize.setText(tr("scene.maximize"))
+        self.btn_maximize.setToolTip(tr("scene.maximize_tip"))
+        self.btn_maximize.setCheckable(True)
+        self.btn_maximize.toggled.connect(self._on_maximize_toggled)
+        canvas_tools.addWidget(self.btn_maximize)
         self.btn_panel_inspector = QToolButton()
         self.btn_panel_inspector.setText(tr("scene.panel_inspector"))
         self.btn_panel_inspector.setCheckable(True)
@@ -1765,10 +1738,31 @@ class SceneEditorWidget(QWidget):
         self.canvas.object_dropped.connect(self._on_object_dropped)
         self.canvas.object_drag_enter.connect(self._on_object_drag_enter)
         self.canvas.tool_context_menu_requested.connect(self._on_canvas_context_menu)
-        self.spin_zoom.valueChanged.connect(self.canvas.set_zoom)
-        canvas_scroll = _SceneViewport()
+        canvas_scroll = EngineViewport()
         canvas_scroll.setWidget(self.canvas)
+        self.viewport = canvas_scroll
+        self.zoom = ZoomController(
+            canvas_scroll,
+            zoom_min=ZOOM_MIN,
+            zoom_max=ZOOM_MAX,
+            initial=self.canvas.zoom,
+            content_size=lambda: (self.canvas._fw, self.canvas._fh),
+            apply=self.canvas.set_zoom,
+        )
+        self.zoom.add_to(zoom_slot)
+        self.canvas.pan_requested.connect(canvas_scroll.pan_by)
+        self.canvas.installEventFilter(self)
+        self.list_objects.installEventFilter(self)
+        self.list_labels.installEventFilter(self)
         right_layout.addWidget(canvas_scroll, stretch=1)
+        keys_hint = QLabel(tr("scene.viewport_keys_hint"))
+        keys_hint.setObjectName("ViewportHint")
+        right_layout.addWidget(keys_hint)
+        # arrow-key nudges are one undo step while the presses follow each other
+        self._nudge_timer = QTimer(self)
+        self._nudge_timer.setSingleShot(True)
+        self._nudge_timer.setInterval(NUDGE_MERGE_MS)
+        self._nudge_timer.timeout.connect(self._commit_history)
         splitter.addWidget(right)
 
         # ---- right: inspector (one page per hierarchy entry, each scrolling on its own) ----
@@ -1778,15 +1772,12 @@ class SceneEditorWidget(QWidget):
         inspector_layout = QVBoxLayout(self.inspector_panel)
         inspector_layout.setContentsMargins(0, 0, 0, 0)
         inspector_layout.setSpacing(0)
-        inspector_layout.addWidget(_panel_title(tr("scene.panel_inspector")))
+        inspector_layout.addWidget(panel_title(tr("scene.panel_inspector")))
         self._inspector_stack = QStackedWidget()
         self._inspector_scrolls: dict[str, QScrollArea] = {}
         for key, page in self._inspector_pages.items():
-            scroll = QScrollArea()
-            scroll.setWidgetResizable(True)
             # pages fit the panel's width (rows wrap or squeeze; only vertical scrolling)
-            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            scroll.setWidget(page)
+            scroll = inspector_scroll(page)
             self._inspector_stack.addWidget(scroll)
             self._inspector_scrolls[key] = scroll
         inspector_layout.addWidget(self._inspector_stack, stretch=1)
@@ -1810,6 +1801,94 @@ class SceneEditorWidget(QWidget):
         self._show_inspector("scene")
 
     # ------------------------------------------------------------------
+    # Viewport: zoom, keys, maximize
+    # ------------------------------------------------------------------
+
+    def _on_maximize_toggled(self, on: bool) -> None:
+        # the main window hides its own chrome (menu, toolbar, tabs); this editor hides
+        # its scene bar, so the viewport and the two panels take the whole window
+        self.scene_bar.setVisible(not on)
+        self.maximize_toggled.emit(on)
+
+    def set_maximized(self, on: bool) -> None:
+        self.btn_maximize.setChecked(on)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        """The viewport's keys, like an engine's (only on the canvas and the hierarchy's
+        lists, never while typing in a field):
+        - Delete / Backspace remove the selected object or text label;
+        - on the canvas: the arrows move it 1 px (Shift: one tile), as one undo step
+          while the presses follow each other; + / - zoom, 0 fits."""
+        if event.type() != QEvent.Type.KeyPress:
+            return super().eventFilter(obj, event)
+        key = event.key()
+        if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+            if self.list_objects.currentRow() >= 0:
+                self._action_remove_object()
+                return True
+            if self.list_labels.currentRow() >= 0:
+                self._action_remove_label()
+                return True
+            return False
+        if obj is not self.canvas:
+            return False
+        arrows = {Qt.Key.Key_Left: (-1, 0), Qt.Key.Key_Right: (1, 0), Qt.Key.Key_Up: (0, 1), Qt.Key.Key_Down: (0, -1)}
+        if key in arrows:
+            step = self._tile_px if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1
+            dx, dy = arrows[key]
+            self._nudge_selection(dx * step, dy * step)
+            return True
+        if key in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
+            self.zoom.step(1)
+            return True
+        if key in (Qt.Key.Key_Minus, Qt.Key.Key_Underscore):
+            self.zoom.step(-1)
+            return True
+        if key == Qt.Key.Key_0:
+            self.zoom.set_fit()
+            return True
+        return False
+
+    def _nudge_selection(self, dx: int, dy: int) -> None:
+        """Move the selected object or text label by (dx, dy) scene pixels (Y up),
+        inside the world; the undo step is committed by _nudge_timer."""
+        row = self._current_row()
+        if row is None:
+            return
+        ws_x = int(row.get("world_steps_x", 1))
+        ws_y = int(row.get("world_steps_y", 1))
+        ww, wh = scene_world_pixel_size(ws_x, ws_y, base_w=self._viewport_w, base_h=self._viewport_h)
+        oi, li = self.list_objects.currentRow(), self.list_labels.currentRow()
+        objs = row.get("objects") or []
+        labels = row.get("text_labels") or []
+        if 0 <= oi < len(objs):
+            is_object = True
+            target, spin_x, spin_y = objs[oi], self.spin_obj_x, self.spin_obj_y
+        elif 0 <= li < len(labels):
+            is_object = False
+            target, spin_x, spin_y = labels[li], self.spin_label_x, self.spin_label_y
+        else:
+            return
+        nx = max(0, min(ww - 1, int(target.get("x", 0)) + dx))
+        ny = max(0, min(wh - 1, int(target.get("y", 0)) + dy))
+        target["x"], target["y"] = nx, ny
+        for spin, v in ((spin_x, nx), (spin_y, ny)):
+            spin.blockSignals(True)
+            spin.setValue(v)
+            spin.blockSignals(False)
+        lst = self.list_objects if is_object else self.list_labels
+        item = lst.item(oi if is_object else li)
+        if item is not None:
+            text = self._object_list_item_text(target) if is_object else self._label_list_item_text(target)
+            lst.blockSignals(True)
+            item.setText(text)
+            lst.blockSignals(False)
+        self._dirty = True
+        self.lbl_status.setText(tr("common.unsaved_changes"))
+        self._nudge_timer.start()
+        self._refresh_canvas()
+
+    # ------------------------------------------------------------------
     # Hierarchy / inspector
     # ------------------------------------------------------------------
 
@@ -1829,7 +1908,7 @@ class SceneEditorWidget(QWidget):
         v = QVBoxLayout(panel)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
-        v.addWidget(_panel_title(tr("scene.panel_hierarchy")))
+        v.addWidget(panel_title(tr("scene.panel_hierarchy")))
 
         body = QVBoxLayout()
         body.setContentsMargins(6, 6, 6, 6)
@@ -1842,19 +1921,17 @@ class SceneEditorWidget(QWidget):
             item = QListWidgetItem(f"{glyph}  {tr(label_key)}")
             item.setData(Qt.ItemDataRole.UserRole, key)
             self.list_scene_nodes.addItem(item)
-        self.list_scene_nodes.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        rows_h = sum(self.list_scene_nodes.sizeHintForRow(i) for i in range(self.list_scene_nodes.count()))
-        self.list_scene_nodes.setFixedHeight(rows_h + 2 * self.list_scene_nodes.frameWidth() + 4)
+        fit_list_height(self.list_scene_nodes)
         self.list_scene_nodes.currentRowChanged.connect(self._on_scene_node_selected)
         body.addWidget(self.list_scene_nodes)
 
-        self.lbl_hier_objects = _section_title("")
+        self.lbl_hier_objects = section_title("")
         body.addWidget(self.lbl_hier_objects)
         self.list_objects.setObjectName("HierarchyList")
         body.addWidget(self.list_objects, stretch=3)
         body.addWidget(self.btn_remove_object)
 
-        self.lbl_hier_labels = _section_title("")
+        self.lbl_hier_labels = section_title("")
         body.addWidget(self.lbl_hier_labels)
         self.list_labels.setObjectName("HierarchyList")
         self.list_labels.setMaximumHeight(110)
@@ -1864,7 +1941,7 @@ class SceneEditorWidget(QWidget):
         label_row.addWidget(self.btn_remove_label)
         body.addLayout(label_row)
 
-        body.addWidget(_section_title(tr("scene.library_title")))
+        body.addWidget(section_title(tr("scene.library_title")))
         body.addWidget(self.edit_object_filter)
         self.list_object_catalog.setObjectName("HierarchyList")
         body.addWidget(self.list_object_catalog, stretch=2)
@@ -1920,8 +1997,8 @@ class SceneEditorWidget(QWidget):
         ):
             self._show_inspector("scene")
 
-    def _build_properties_group(self) -> _InspectorPage:
-        section = _InspectorPage(tr("scene.properties_group"))
+    def _build_properties_group(self) -> InspectorPage:
+        section = InspectorPage(tr("scene.properties_group"))
         form = QFormLayout()
         section.content_layout().addLayout(form)
         self.lbl_scene_id = QLabel("—")
@@ -1949,8 +2026,8 @@ class SceneEditorWidget(QWidget):
         form.addRow(tr("scene.world_steps_y"), self.spin_world_y)
         return section
 
-    def _build_background_group(self) -> _InspectorPage:
-        section = _InspectorPage(tr("scene.background_group"))
+    def _build_background_group(self) -> InspectorPage:
+        section = InspectorPage(tr("scene.background_group"))
         layout = section.content_layout()
 
         hint = QLabel(tr("scene.bg_layer_image_hint"))
@@ -2115,8 +2192,8 @@ class SceneEditorWidget(QWidget):
         widgets["editor_widgets"] = [list_bands, btn_add, btn_remove, spin_y0, spin_y1, spin_x, chk_fixed, chk_repeat_x]
         return box, widgets
 
-    def _build_tile_layers_group(self) -> _InspectorPage:
-        section = _InspectorPage(tr("scene.tile_layers_group"))
+    def _build_tile_layers_group(self) -> InspectorPage:
+        section = InspectorPage(tr("scene.tile_layers_group"))
         layout = section.content_layout()
         self.tile_layer_rows: list[dict[str, Any]] = []
         for i in range(TILE_LAYER_COUNT):
@@ -2172,8 +2249,8 @@ class SceneEditorWidget(QWidget):
         warning.setText(tr("scene.tile_layer_px_mismatch", tileset_px=tileset_px, project_px=self._tile_px))
         warning.setVisible(True)
 
-    def _build_objects_group(self) -> _InspectorPage:
-        section = _InspectorPage(tr("scene.objects_group"))
+    def _build_objects_group(self) -> InspectorPage:
+        section = InspectorPage(tr("scene.objects_group"))
         layout = section.content_layout()
         # the placed instances (with a visibility checkbox each) live in the hierarchy
         # panel, not on this page -- see _build_hierarchy_panel
@@ -2250,12 +2327,12 @@ class SceneEditorWidget(QWidget):
         self.btn_remove_object.clicked.connect(self._action_remove_object)
         return section
 
-    def _build_text_labels_group(self) -> _InspectorPage:
+    def _build_text_labels_group(self) -> InspectorPage:
         """spec/scene-text-labels-v0.md: texto estatico de escena. Edicion por lista +
         spinbox (sin arrastre en canvas, a diferencia de _build_objects_group -- no hace
         falta un sprite/catalogo que arrastrar, y el texto/fuente/color ya necesitan sus
         propios campos, asi que el flujo de lista es mas directo aca)."""
-        section = _InspectorPage(tr("scene.text_labels_group"))
+        section = InspectorPage(tr("scene.text_labels_group"))
         layout = section.content_layout()
         # list + add/remove live in the hierarchy panel (_build_hierarchy_panel)
         self.list_labels = QListWidget()
@@ -2309,8 +2386,8 @@ class SceneEditorWidget(QWidget):
         layout.addLayout(blink_form)
         return section
 
-    def _build_camera_group(self) -> _InspectorPage:
-        section = _InspectorPage(tr("scene.camera_group"))
+    def _build_camera_group(self) -> InspectorPage:
+        section = InspectorPage(tr("scene.camera_group"))
         form = QFormLayout()
         section.content_layout().addLayout(form)
         self.combo_camera_mode = QComboBox()
@@ -2392,8 +2469,8 @@ class SceneEditorWidget(QWidget):
     # spec/gui-layer-v0.md "Auto-show por escena": checklist de capas GUI. Marcar = incluir el
     # id en `gui_layers_autoshow` de la escena; el firmware las muestra al arrancar sin codigo
     # Lua. Menus modales (pausa, dialogo) NO se marcan aca -- se disparan desde Lua.
-    def _build_gui_layers_group(self) -> _InspectorPage:
-        section = _InspectorPage(tr("scene.gui_layers_group"))
+    def _build_gui_layers_group(self) -> InspectorPage:
+        section = InspectorPage(tr("scene.gui_layers_group"))
         v = QVBoxLayout()
         section.content_layout().addLayout(v)
         hint = QLabel(tr("scene.gui_layers_hint"))
@@ -2999,6 +3076,7 @@ class SceneEditorWidget(QWidget):
         )
         img = _rgba_floats_to_qimage(rgba, fw, fh)
         self.canvas.set_frame(img, fw, fh)
+        self.zoom.apply_fit()
         self.canvas.paintable = self._paint_layer is not None
         self.canvas.object_mode = self._paint_layer is None
 
@@ -3034,12 +3112,19 @@ class SceneEditorWidget(QWidget):
         self._dirty = True
         self.lbl_status.setText(tr("common.unsaved_changes"))
 
+    def _flush_nudge(self) -> None:
+        if self._nudge_timer.isActive():
+            self._nudge_timer.stop()
+            self._commit_history()
+
     def undo(self) -> None:
+        self._flush_nudge()
         state = self._history.undo()
         if state is not None:
             self._restore(state)
 
     def redo(self) -> None:
+        self._flush_nudge()
         state = self._history.redo()
         if state is not None:
             self._restore(state)

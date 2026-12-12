@@ -28,6 +28,7 @@ from turtlestudio.i18n import tr
 from turtlestudio.project import MANIFEST_NAME, manifest_path, parse_viewport_from_manifest
 from turtlestudio.scene_editor import _normalize_row, _rgba_floats_to_qimage
 from turtlestudio.tiles import parse_tile_px_from_manifest
+from turtlestudio.engine_ui import ZoomController, bar_frame, engine_splitter, side_panel, viewport_panel
 from turtlestudio.theme import set_role
 
 # Arrow keys -> D-pad; Z/X/C/V -> A/B/C/D (convencion tipo emulador SNES9x);
@@ -60,12 +61,25 @@ class PlayCanvas(QWidget):
         self.zoom = 2
         self.held_indices: set[int] = set()
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setMinimumSize(self._fw * self.zoom, self._fh * self.zoom)
+        self._apply_size()
+
+    def _apply_size(self) -> None:
+        # a fixed size, so the engine viewport (engine_ui.EngineViewport) centres it
+        self.setFixedSize(max(1, self._fw) * self.zoom, max(1, self._fh) * self.zoom)
+
+    def set_zoom(self, zoom: int) -> None:
+        self.zoom = max(1, zoom)
+        self._apply_size()
+        self.update()
+
+    def frame_size(self) -> tuple[int, int]:
+        return self._fw, self._fh
 
     def set_frame(self, image, fw: int, fh: int) -> None:
         self._image = image
-        self._fw, self._fh = fw, fh
-        self.setMinimumSize(max(1, fw) * self.zoom, max(1, fh) * self.zoom)
+        if (fw, fh) != (self._fw, self._fh):
+            self._fw, self._fh = fw, fh
+            self._apply_size()
         self.update()
 
     def clear_frame(self) -> None:
@@ -171,13 +185,17 @@ class PlayWidget(QWidget):
         self._status_label.setVisible(False)
         outer.addWidget(self._status_label)
 
-        toolbar = QHBoxLayout()
+        # engine-style: a bar (scene, play / pause / stop), then the game view (zoomable)
+        # and the console
+        top_bar, toolbar = bar_frame()
         toolbar.addWidget(QLabel(tr("play.scene_label")))
         self.scene_combo = QComboBox()
         self.scene_combo.currentIndexChanged.connect(self._on_scene_changed)
-        toolbar.addWidget(self.scene_combo, stretch=1)
+        self.scene_combo.setMinimumWidth(200)
+        toolbar.addWidget(self.scene_combo)
 
-        self.play_button = QPushButton(tr("play.play_button"))
+        self.play_button = QPushButton("▶  " + tr("play.play_button"))
+        self.play_button.setObjectName("PlayAction")
         self.play_button.clicked.connect(self._on_play_clicked)
         self.play_button.setEnabled(False)
         toolbar.addWidget(self.play_button)
@@ -191,24 +209,27 @@ class PlayWidget(QWidget):
         self.stop_button.clicked.connect(self.stop)
         self.stop_button.setEnabled(False)
         toolbar.addWidget(self.stop_button)
+        toolbar.addStretch()
+        outer.addWidget(top_bar)
 
-        outer.addLayout(toolbar)
-
-        legend = QLabel(tr("play.keymap_legend"))
-        set_role(legend, "hint")
-        outer.addWidget(legend)
-
-        body = QHBoxLayout()
         self.canvas = PlayCanvas()
-        body.addWidget(self.canvas, stretch=1)
+        center, _col, tools, self.viewport = viewport_panel(self.canvas, hint=tr("play.keymap_legend"))
+        self.zoom = ZoomController(
+            self.viewport, zoom_min=1, zoom_max=8, initial=self.canvas.zoom,
+            content_size=self.canvas.frame_size, apply=self.canvas.set_zoom,
+        )
+        tools.addWidget(QLabel(tr("play.game_view")))
+        tools.addStretch()
+        self.zoom.add_to(tools)
 
+        console, c_body = side_panel("InspectorPanel", tr("play.console"), 300)
         self.log_view = QPlainTextEdit()
+        self.log_view.setObjectName("Console")
         self.log_view.setReadOnly(True)
-        self.log_view.setMaximumWidth(320)
         self.log_view.setPlaceholderText(tr("play.log_placeholder"))
-        body.addWidget(self.log_view)
+        c_body.addWidget(self.log_view, stretch=1)
 
-        outer.addLayout(body, stretch=1)
+        outer.addWidget(engine_splitter(center, console, sizes=[1000, 340]), stretch=1)
 
     def _update_availability(self) -> None:
         if not plb.lupa_available():

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QMouseEvent, QPainter, QPen
+from PyQt6.QtGui import QColor, QIcon, QMouseEvent, QPainter, QPen
 from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -19,7 +19,6 @@ from PyQt6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
-    QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -54,6 +53,16 @@ from turtlestudio.sprites import (
     sprite_pixel_dimensions,
     validate_sprite_id,
     write_empty_sprite_json,
+)
+from turtlestudio.engine_ui import (
+    AssetHierarchy,
+    InspectorPage,
+    ZoomController,
+    bar_frame,
+    below_viewport_row,
+    engine_splitter,
+    inspector_panel,
+    viewport_panel,
 )
 from turtlestudio.theme import set_role
 
@@ -109,7 +118,7 @@ class SpriteCanvas(QWidget):
         self.update()
 
     def set_zoom(self, zoom: int) -> None:
-        self.zoom = max(4, min(48, zoom))
+        self.zoom = max(1, min(48, zoom))
         self._update_minimum_size()
         self.update()
 
@@ -121,7 +130,8 @@ class SpriteCanvas(QWidget):
 
     def _update_minimum_size(self) -> None:
         pw, ph = self.pixel_size()
-        self.setMinimumSize(max(1, pw) * self.zoom, max(1, ph) * self.zoom)
+        # a fixed size, so the engine viewport (engine_ui.EngineViewport) centres it
+        self.setFixedSize(max(1, pw) * self.zoom, max(1, ph) * self.zoom)
 
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
@@ -219,6 +229,18 @@ class SpriteCanvas(QWidget):
         event.accept()
 
 
+def _sprite_icon_for(editor: "SpriteEditorWidget"):
+    """Hierarchy icons: each sprite's thumbnail (in the open project)."""
+
+    def icon_for(sprite_id: str) -> QIcon | None:
+        from turtlestudio.sprite_picker_dialog import _build_thumbnail
+
+        pix = _build_thumbnail(editor.project_root, sprite_id)
+        return QIcon(pix) if pix is not None else None
+
+    return icon_for
+
+
 class SpriteEditorWidget(QWidget):
     saved = pyqtSignal(Path)
 
@@ -282,10 +304,8 @@ class SpriteEditorWidget(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(6, 6, 6, 6)
 
-        top_row = QHBoxLayout()
-        top_row.addWidget(QLabel(tr("sprite.label")))
+        top_bar, top_row = bar_frame()
         self.combo_sprite = QComboBox()
-        self.combo_sprite.setMinimumWidth(180)
         self.combo_sprite.currentTextChanged.connect(self._on_sprite_combo_changed)
         top_row.addWidget(self.combo_sprite)
         self.btn_browse_sprite = QPushButton(tr("sprite.browse"))
@@ -301,22 +321,14 @@ class SpriteEditorWidget(QWidget):
         self.lbl_status = QLabel("")
         set_role(self.lbl_status, "muted")
         top_row.addWidget(self.lbl_status)
-        outer.addLayout(top_row)
+        outer.addWidget(top_bar)
 
-        root = QHBoxLayout()
-        outer.addLayout(root, stretch=1)
-
-        canvas_col = QVBoxLayout()
         self.canvas = SpriteCanvas()
         self.canvas.changed.connect(self._mark_dirty)
         self.canvas.stroke_finished.connect(self._commit_history)
         self.canvas.tool_context_menu_requested.connect(self._on_canvas_context_menu)
-        canvas_scroll = QScrollArea()
-        canvas_scroll.setWidgetResizable(True)
-        canvas_scroll.setWidget(self.canvas)
-        canvas_col.addWidget(canvas_scroll, stretch=1)
-
-        tools = QHBoxLayout()
+        # Hierarchy (the project's sprites) | Viewport (tools, canvas, frames) | Inspector
+        center, canvas_col, tools, self.viewport = viewport_panel(self.canvas, hint=tr("viewport.paint_hint"))
         self.btn_pencil = QPushButton(tr("common.pencil"))
         self.btn_pencil.setIcon(_tool_icon("pencil"))
         self.btn_pencil.setIconSize(QSize(18, 18))
@@ -348,16 +360,16 @@ class SpriteEditorWidget(QWidget):
         self.lbl_current_tool_icon.setFixedSize(26, 26)
         tools.addWidget(self.lbl_current_tool_icon)
         self._update_current_tool_icon()
-        tools.addWidget(QLabel(tr("common.zoom")))
-        self.zoom_spin = QSpinBox()
-        self.zoom_spin.setRange(4, 48)
-        self.zoom_spin.setValue(16)
-        self.zoom_spin.valueChanged.connect(self.canvas.set_zoom)
-        tools.addWidget(self.zoom_spin)
+        tools.addSpacing(8)
+        self.zoom = ZoomController(
+            self.viewport, zoom_min=4, zoom_max=48, initial=16,
+            content_size=self.canvas.pixel_size, apply=self.canvas.set_zoom,
+        )
+        self.canvas.set_zoom(16)
+        self.zoom.add_to(tools)
         tools.addStretch()
-        canvas_col.addLayout(tools)
 
-        frame_row = QHBoxLayout()
+        frame_row = below_viewport_row(canvas_col)
         frame_row.addWidget(QLabel(tr("sprite.frame_label")))
         self.frame_spin = QSpinBox()
         self.frame_spin.setRange(1, MAX_SPRITE_FRAMES)
@@ -372,11 +384,11 @@ class SpriteEditorWidget(QWidget):
         self.btn_del_frame.clicked.connect(self._action_remove_frame)
         frame_row.addWidget(self.btn_del_frame)
         frame_row.addStretch()
-        canvas_col.addLayout(frame_row)
 
-        root.addLayout(canvas_col, stretch=1)
-
-        side = QVBoxLayout()
+        inspector, pages = inspector_panel()
+        sprite_page = InspectorPage(tr("sprite.inspector_title"))
+        pages.addWidget(sprite_page)
+        side = sprite_page.content_layout()
         form = QFormLayout()
         self.spin_blocks_w = QSpinBox()
         self.spin_blocks_w.setRange(1, MAX_BLOCKS_PER_AXIS)
@@ -408,12 +420,19 @@ class SpriteEditorWidget(QWidget):
         form.addRow(tr("sprite.origin_y"), self.spin_origin_y)
         side.addLayout(form)
 
-        side.addWidget(QLabel(tr("sprite.palette_hint")))
+        palette_page = InspectorPage(tr("sprite.inspector_palette"))
+        pages.addWidget(palette_page)
+        hint = QLabel(tr("sprite.palette_hint"))
+        set_role(hint, "hint")
+        hint.setWordWrap(True)
+        palette_page.content_layout().addWidget(hint)
         self.grid = PaletteGridWidget()
         self.grid.slot_selected.connect(self._on_slot_selected)
-        side.addWidget(self.grid)
-        side.addStretch()
-        root.addLayout(side)
+        palette_page.content_layout().addWidget(self.grid)
+        pages.addStretch(1)
+
+        self.hierarchy = AssetHierarchy(self.combo_sprite, "sprite.hier_title", icon_for=_sprite_icon_for(self))
+        outer.addWidget(engine_splitter(self.hierarchy, center, inspector, sizes=[220, 820, 360]), stretch=1)
 
     # ------------------------------------------------------------------
     # Internal helpers

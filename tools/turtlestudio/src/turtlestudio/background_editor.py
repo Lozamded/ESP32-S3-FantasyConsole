@@ -17,7 +17,6 @@ from PyQt6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
-    QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -53,6 +52,16 @@ from turtlestudio.project import (
 from turtlestudio.scene_editor import _tool_icon
 from turtlestudio.sprite_editor import SpriteCanvas, Tool
 from turtlestudio.sprites import normalize_palette_rows, solid_fill_indices
+from turtlestudio.engine_ui import (
+    AssetHierarchy,
+    InspectorPage,
+    ZoomController,
+    bar_frame,
+    below_viewport_row,
+    engine_splitter,
+    inspector_panel,
+    viewport_panel,
+)
 from turtlestudio.theme import TOKENS, set_role
 
 MODE_SOLID = "solid"
@@ -126,10 +135,8 @@ class BackgroundEditorWidget(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(6, 6, 6, 6)
 
-        top_row = QHBoxLayout()
-        top_row.addWidget(QLabel(tr("background.label")))
+        top_bar, top_row = bar_frame()
         self.combo_bg = QComboBox()
-        self.combo_bg.setMinimumWidth(180)
         self.combo_bg.currentTextChanged.connect(self._on_bg_combo_changed)
         top_row.addWidget(self.combo_bg)
         self.btn_new = QPushButton(tr("common.new"))
@@ -142,22 +149,14 @@ class BackgroundEditorWidget(QWidget):
         self.lbl_status = QLabel("")
         set_role(self.lbl_status, "muted")
         top_row.addWidget(self.lbl_status)
-        outer.addLayout(top_row)
+        outer.addWidget(top_bar)
 
-        root = QHBoxLayout()
-        outer.addLayout(root, stretch=1)
-
-        canvas_col = QVBoxLayout()
         self.canvas = SpriteCanvas()
         self.canvas.changed.connect(self._mark_dirty)
         self.canvas.stroke_finished.connect(self._commit_history)
         self.canvas.tool_context_menu_requested.connect(self._on_canvas_context_menu)
-        canvas_scroll = QScrollArea()
-        canvas_scroll.setWidgetResizable(True)
-        canvas_scroll.setWidget(self.canvas)
-        canvas_col.addWidget(canvas_scroll, stretch=1)
-
-        tools = QHBoxLayout()
+        # Hierarchy | Viewport (tools, canvas) | Inspector
+        center, canvas_col, tools, self.viewport = viewport_panel(self.canvas, hint=tr("viewport.paint_hint"))
         self.btn_pencil = QPushButton(tr("common.pencil"))
         self.btn_pencil.setIcon(_tool_icon("pencil"))
         self.btn_pencil.setIconSize(QSize(18, 18))
@@ -189,18 +188,19 @@ class BackgroundEditorWidget(QWidget):
         self.lbl_current_tool_icon.setFixedSize(26, 26)
         tools.addWidget(self.lbl_current_tool_icon)
         self._update_current_tool_icon()
-        tools.addWidget(QLabel(tr("common.zoom")))
-        self.zoom_spin = QSpinBox()
-        self.zoom_spin.setRange(1, 16)
-        self.zoom_spin.setValue(3)
-        self.zoom_spin.valueChanged.connect(self.canvas.set_zoom)
-        tools.addWidget(self.zoom_spin)
+        tools.addSpacing(8)
+        self.zoom = ZoomController(
+            self.viewport, zoom_min=1, zoom_max=16, initial=3,
+            content_size=self.canvas.pixel_size, apply=self.canvas.set_zoom,
+        )
+        self.canvas.set_zoom(3)
+        self.zoom.add_to(tools)
         tools.addStretch()
-        canvas_col.addLayout(tools)
 
-        root.addLayout(canvas_col, stretch=1)
-
-        side = QVBoxLayout()
+        inspector, pages = inspector_panel()
+        main_page = InspectorPage(tr("background.inspector_title"))
+        pages.addWidget(main_page)
+        side = main_page.content_layout()
         form = QFormLayout()
         self.combo_mode = QComboBox()
         self.combo_mode.addItem(tr("background.mode_solid"), MODE_SOLID)
@@ -227,12 +227,19 @@ class BackgroundEditorWidget(QWidget):
         form.addRow(tr("background.solid_color_label"), self.lbl_solid_preview)
         side.addLayout(form)
 
-        side.addWidget(QLabel(tr("background.palette_hint")))
+        palette_page = InspectorPage(tr("sprite.inspector_palette"))
+        pages.addWidget(palette_page)
+        palette_hint = QLabel(tr("background.palette_hint"))
+        set_role(palette_hint, "hint")
+        palette_hint.setWordWrap(True)
+        palette_page.content_layout().addWidget(palette_hint)
         self.grid = PaletteGridWidget()
         self.grid.slot_selected.connect(self._on_slot_selected)
-        side.addWidget(self.grid)
-        side.addStretch()
-        root.addLayout(side)
+        palette_page.content_layout().addWidget(self.grid)
+        pages.addStretch(1)
+
+        self.hierarchy = AssetHierarchy(self.combo_bg, "background.hier_title", icon_for=None)
+        outer.addWidget(engine_splitter(self.hierarchy, center, inspector, sizes=[220, 820, 360]), stretch=1)
 
     # ------------------------------------------------------------------
     # Internal helpers

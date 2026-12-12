@@ -11,7 +11,6 @@ common.bucket,Cubo,Bucket
 common.resize,Redimensionar,Resize
 common.no_palettes,El proyecto no tiene paletas.,The project has no palettes.
 common.error,Error,Error
-palette.label,Paleta:,Palette:
 palette.new,Nueva…,New…
 palette.slot_hint,Casilla {index} — indice {ti} reservado (transparente),Slot {index} — index {ti} is reserved (transparent)
 palette.edit_slot_group,Editar casilla seleccionada,Edit selected slot
@@ -40,7 +39,6 @@ palette.import_error_title,Importar imagen,Import image
 palette.import_error_msg,"No se pudo leer la imagen:
 {exc}","Could not read the image:
 {exc}"
-sprite.label,Sprite:,Sprite:
 sprite.frame_label,Fotograma:,Frame:
 sprite.frame_count,/ {n},/ {n}
 sprite.add_frame,+ Fotograma,+ Frame
@@ -165,7 +163,6 @@ scene.delete_confirm_title,Eliminar escena,Delete scene
 scene.delete_min_scenes,Debe existir al menos una escena.,At least one scene must exist.
 scene.delete_confirm_msg,¿Eliminar la escena {sid}?,Delete scene {sid}?
 scene.save_error_title,Guardar escenas,Save scenes
-tileset.label,Tileset:,Tileset:
 tileset.tiles_label,Tiles:,Tiles:
 tileset.add_tile,+ Tile,+ Tile
 tileset.remove_tile,- Tile,- Tile
@@ -204,7 +201,6 @@ tileset.paste_tile,Pegar tile,Paste tile
 tileset.tile_copied,Tile copiado.,Tile copied.
 tileset.tile_pasted,Tile pegado.,Tile pasted.
 tileset.tile_clipboard_empty,No hay tile copiado.,No tile copied yet.
-background.label,Fondo:,Background:
 background.mode_label,Modo:,Mode:
 background.mode_solid,Solido,Solid
 background.mode_indexed,Pixeles indexados,Indexed pixels
@@ -255,7 +251,6 @@ mainwindow.open_project_error_title,Error al abrir proyecto,Error opening projec
 mainwindow.placeholder_not_ported,"Editor pendiente de portar para:
 {rel}","Editor not yet ported for:
 {rel}"
-object.label,Objeto:,Object:
 object.id_label,Id:,Id:
 object.name_label,Nombre:,Name:
 object.sprite_label,Sprite:,Sprite:
@@ -288,7 +283,6 @@ object.pick_sprite,Elegir…,Pick…
 object.pick_sprite_title,Elegir sprite,Pick sprite
 object.pick_sprite_search,Buscar sprite…,Search sprite…
 object.pick_sprite_empty,No hay sprites que coincidan.,No matching sprites.
-font.label,Fuente:,Font:
 font.charset_label,Caracteres:,Characters:
 font.glyph_px_label,Px por glifo:,Px per glyph:
 font.line_height_label,Alto de linea:,Line height:
@@ -354,7 +348,6 @@ play.start_error_title,Error al iniciar Play,Error starting Play
 play.runtime_error_title,Error de ejecucion en Play,Play runtime error
 mainwindow.tab_guilayers,Capas GUI,GUI Layers
 mainwindow.section_guilayers,Capas GUI,GUI Layers
-guilayer.label,"Capa:","Layer:"
 guilayer.section_layer_props,Propiedades de capa,Layer properties
 guilayer.new_title,Nueva capa GUI,New GUI layer
 guilayer.new_id_label,ID de la capa (letras/digitos/_/-),Layer id (letters/digits/_/-)
@@ -366,7 +359,6 @@ guilayer.delete_confirm,"Borrar la capa {id}? Esta accion no se puede deshacer."
 guilayer.open_error_title,Error abriendo capa,Error opening layer
 guilayer.save_error_title,Error guardando capa,Error saving layer
 guilayer.no_layer_open,Ninguna capa abierta.,No layer open.
-guilayer.preview_title,Vista previa,Preview
 guilayer.preview_hint,"El fondo cuadriculado indica pixels transparentes. En runtime la capa se pinta sobre la escena activa.","The checker background marks transparent pixels. At runtime the layer paints over the active scene."
 guilayer.preview_palette_label,"Paleta preview:","Preview palette:"
 guilayer.x_label,"X:","X:"
@@ -597,3 +589,30 @@ scene.node_camera,Cámara y HUD,Camera & HUD
 scene.hier_objects,Objetos ({n}),Objects ({n})
 scene.hier_labels,Etiquetas de texto ({n}),Text labels ({n})
 scene.library_title,Biblioteca de objetos,Object library
+viewport.zoom_out_tip,Alejar (-  o  Ctrl+rueda),Zoom out (-  or  Ctrl+wheel)
+viewport.zoom_in_tip,Acercar (+  o  Ctrl+rueda),Zoom in (+  or  Ctrl+wheel)
+viewport.zoom_fit_tip,Ajustar todo a la vista (0),Fit everything in the view (0)
+viewport.zoom_fit_label,Ajustar · {z}×,Fit · {z}×
+scene.maximize,⛶ Maximizar,⛶ Maximize
+scene.maximize_tip,El editor de escena ocupa toda la ventana (F11; Esc para volver),The scene editor fills the window (F11; Esc to go back)
+scene.viewport_keys_hint,Flechas: mover · Shift+flechas: un tile · Supr: quitar · +/-/0: zoom · Ctrl+rueda: zoom · botón central: desplazar,Arrows: move · Shift+arrows: one tile · Del: remove · +/-/0: zoom · Ctrl+wheel: zoom · middle-drag: pan
+object.hier_objects,Objetos ({n}),Objects ({n})
+object.inspector_object,Objeto,Object
+guilayer.hier_layers,Capas GUI ({n}),GUI layers ({n})
+guilayer.hier_elements,Elementos de la capa,Layer elements
+sprite.hier_title,Sprites ({n}),Sprites ({n})
+sprite.inspector_title,Sprite,Sprite
+sprite.inspector_palette,Paleta,Palette
+viewport.paint_hint,Clic: pintar · Clic derecho: menú de herramientas · Ctrl+rueda: zoom,Click: paint · Right-click: tool menu · Ctrl+wheel: zoom
+background.hier_title,Fondos ({n}),Backgrounds ({n})
+background.inspector_title,Fondo,Background
+font.hier_title,Fuentes ({n}),Fonts ({n})
+font.inspector_title,Fuente,Font
+tileset.hier_title,Tilesets ({n}),Tilesets ({n})
+tileset.inspector_title,Tileset,Tileset
+palette.hier_title,Paletas ({n}),Palettes ({n})
+dialogue.inspector_line,Línea seleccionada,Selected line
+play.game_view,Vista del juego,Game view
+play.console,Consola,Console
+build.output_title,Salida de la exportación,Build output
+build.cartridge_title,Cartucho,Cartridge
