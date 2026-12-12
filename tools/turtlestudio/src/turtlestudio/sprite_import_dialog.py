@@ -28,6 +28,7 @@ from turtlestudio.sprite_ref_image import (
     convert_ref_source_to_palette_rows,
     load_image_rgba_float01,
 )
+from turtlestudio.theme import set_role
 
 _PREVIEW_MAX = 240
 
@@ -72,17 +73,17 @@ class SpriteImportDialog(QDialog):
         form.addRow(tr("sprite.import_alpha_cutoff_label"), self._alpha_spin)
 
         self._frame_label = QLabel(tr("sprite.import_frame_note", n=f"{frame_index + 1}/{frame_count}"))
-        self._frame_label.setStyleSheet("color: #888;")
+        set_role(self._frame_label, "muted")
 
         self._note_label = QLabel("")
-        self._note_label.setStyleSheet("color: #c0392b;")
+        set_role(self._note_label, "danger")
         self._note_label.setWordWrap(True)
         self._note_label.setVisible(False)
 
         self._preview_label = QLabel("")
         self._preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._preview_label.setMinimumSize(_PREVIEW_MAX, _PREVIEW_MAX)
-        self._preview_label.setStyleSheet("border: 1px solid #555;")
+        set_role(self._preview_label, "frame")
 
         self._buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel

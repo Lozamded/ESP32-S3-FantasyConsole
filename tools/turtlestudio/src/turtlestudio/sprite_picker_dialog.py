@@ -27,6 +27,7 @@ from turtlestudio.sprites import (
     read_sprite_file,
     sprite_pixel_dimensions,
 )
+from turtlestudio.theme import set_role
 
 _THUMB_SIZE = 64
 _CHECKER_A = QColor(80, 80, 80)
@@ -126,7 +127,7 @@ class SpritePickerDialog(QDialog):
 
         self._lbl_empty = QLabel(tr("object.pick_sprite_empty"))
         self._lbl_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._lbl_empty.setStyleSheet("color: #888;")
+        set_role(self._lbl_empty, "muted")
         self._lbl_empty.setVisible(False)
         layout.addWidget(self._lbl_empty)
 

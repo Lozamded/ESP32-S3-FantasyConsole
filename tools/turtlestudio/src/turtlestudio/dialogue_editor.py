@@ -64,6 +64,7 @@ from turtlestudio.translations_data import (
     dialogue_translation_target,
     find_key,
 )
+from turtlestudio.theme import set_role
 
 _NO_ACTION = "(none)"
 _TYPE_CHOICES: tuple[str, ...] = (_NO_ACTION, *ACTION_TYPES)
@@ -330,7 +331,7 @@ class ActionEditorWidget(QWidget):
 
         # Unknown type (kept as-is) — always the last page.
         self._unknown_label = self._hint_label("")
-        self._unknown_label.setStyleSheet("color: #e8590c;")
+        set_role(self._unknown_label, "attention")
         self.stack.addWidget(self._unknown_label)
 
         layout = QVBoxLayout(self)
@@ -344,7 +345,7 @@ class ActionEditorWidget(QWidget):
     @staticmethod
     def _hint_label(text: str) -> QLabel:
         label = QLabel(text)
-        label.setStyleSheet("color: #888;")
+        set_role(label, "muted")
         label.setWordWrap(True)
         return label
 
@@ -701,7 +702,7 @@ class DialogueLinePanel(QWidget):
         self.field_text_key_file = QLineEdit()
         self.field_text_key_file.setReadOnly(True)
         self.field_text_key_file.setPlaceholderText(tr("dialogue.key_file_placeholder"))
-        self.field_text_key_file.setStyleSheet("color: #888;")
+        set_role(self.field_text_key_file, "muted")
         self.field_text_key_file.setToolTip(tr("dialogue.key_file_tooltip"))
         key_row.addWidget(self.field_text_key_file)
         key_row.addStretch()
@@ -977,12 +978,12 @@ class DialogueEditorWidget(QWidget):
         self.btn_save.clicked.connect(self.save)
 
         self.warnings_label = QLabel()
-        self.warnings_label.setStyleSheet("color: #e8590c; font-size: 11px;")
+        set_role(self.warnings_label, "attention")
         self.warnings_label.setWordWrap(True)
         self.warnings_label.setVisible(False)
 
         self.status_label = QLabel(tr("dialogue.no_project"))
-        self.status_label.setStyleSheet("color: #888; font-size: 11px;")
+        set_role(self.status_label, "hint")
 
         right_col = QVBoxLayout()
         right_col.addWidget(QLabel(tr("dialogue.lines")))

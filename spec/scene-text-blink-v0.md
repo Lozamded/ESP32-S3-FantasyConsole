@@ -46,12 +46,12 @@ horneado y se resuelve por separado:
 - **Escena fija (sin scroll)**: aca si hace falta trabajo nuevo, porque el snapshot estatico
   normalmente se hornea **una sola vez**. Una etiqueta con blink se trata en cambio como
   "siempre activa" dentro del mismo sistema de dirty-rect que ya usa `draw_all_actors()` para
-  actores: se marca su rect sucio **todos los fotogramas** (no solo cuando cambia de estado —
-  mas simple que rastrear transiciones, y necesario para que un actor que pase por encima la
-  tape/restaure bien, mismo motivo que existe la "Fase 2" de promocion de actores quietos), se
-  restaura el fondo/tiles debajo via el mecanismo existente, y se redibuja solo si
-  `blink_visible` es verdadero ese fotograma. Costo: proporcional a la cantidad de etiquetas
-  parpadeantes (tipicamente 1-3 en una pantalla de titulo/HUD), no a la escena entera.
+  actores: su rect se marca sucio **solo en el fotograma en que cambia `blink_visible`** (y en
+  el primero de la escena), se restaura el fondo/tiles debajo via el mecanismo existente, y se
+  redibuja cada fotograma en que `blink_visible` es verdadero. Un actor que pasa por encima no
+  necesita marcarla: el restore de su propio rect borra la parte tapada y el redibujo la
+  repone. (Hasta 2026-11 se marcaba sucio en **todos** los fotogramas: una pantalla de titulo
+  quieta reenviaba ~25k px de panel por fotograma, ver `docs/perf-baseline.md`.)
 
 ## Firmware (`turtle_scene.cpp`)
 

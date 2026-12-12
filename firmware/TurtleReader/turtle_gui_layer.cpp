@@ -1240,6 +1240,32 @@ void turtle_gui_layer_begin_scene(const char* bundle_json, size_t bundle_json_le
   }
 }
 
+void turtle_gui_layer_prewarm_assets(void) {
+  for (int li = 0; li < s_layer_count; ++li) {
+    const GuiLayer* ly = &s_layers[li];
+    for (int i = 0; i < ly->progress_bar_count; ++i) {
+      const GuiProgressBar& b = ly->progress_bars[i];
+      turtle_scene_prewarm_sprite(b.fill_sprite_id);
+      for (int r = 0; r < b.range_count; ++r) {
+        turtle_scene_prewarm_sprite(b.ranges[r].alt_sprite_id);
+      }
+    }
+    for (int i = 0; i < ly->pip_bar_count; ++i) {
+      const GuiPipBar& b = ly->pip_bars[i];
+      turtle_scene_prewarm_sprite(b.sprite_full_id);
+      for (int r = 0; r < b.range_count; ++r) {
+        turtle_scene_prewarm_sprite(b.ranges[r].alt_sprite_id);
+      }
+    }
+    for (int i = 0; i < ly->sprite_count; ++i) {
+      turtle_scene_prewarm_sprite(ly->sprites[i].sprite_id);
+    }
+    if (ly->has_tiles && ly->tiles.tileset_id[0]) {
+      (void)turtle_scene_gui_tileset(ly->tiles.tileset_id);
+    }
+  }
+}
+
 void turtle_gui_layer_release(void) {
   s_layer_count = 0;
   s_pending_erase_count = 0;

@@ -41,6 +41,7 @@ from turtlestudio.translations_data import (
     read_table,
     write_table,
 )
+from turtlestudio.theme import set_role
 
 # Translucent tints so they read on both light and dark Qt styles.
 _ISSUE_BRUSH = QBrush(QColor(232, 89, 12, 90))
@@ -116,12 +117,12 @@ class TranslationEditorWidget(QWidget):
         table_btn_row.addWidget(self.btn_save)
 
         self.issues_label = QLabel()
-        self.issues_label.setStyleSheet("color: #e8590c; font-size: 11px;")
+        set_role(self.issues_label, "attention")
         self.issues_label.setWordWrap(True)
         self.issues_label.setVisible(False)
 
         self.status_label = QLabel(tr("translation.no_project"))
-        self.status_label.setStyleSheet("color: #888; font-size: 11px;")
+        set_role(self.status_label, "hint")
 
         table_col = QVBoxLayout()
         table_col.addLayout(table_btn_row)

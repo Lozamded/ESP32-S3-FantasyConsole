@@ -69,6 +69,7 @@ from turtlestudio.tiles import (
     validate_tileset_id,
     write_tileset_json,
 )
+from turtlestudio.theme import set_role
 
 
 class TileCanvas(QWidget):
@@ -288,7 +289,7 @@ class TilesetEditorWidget(QWidget):
         top_row.addWidget(self.btn_paste_tileset)
         top_row.addStretch()
         self.lbl_status = QLabel("")
-        self.lbl_status.setStyleSheet("color: #888;")
+        set_role(self.lbl_status, "muted")
         top_row.addWidget(self.lbl_status)
         outer.addLayout(top_row)
 

@@ -128,6 +128,10 @@ struct SceneTextLabel {
   // Estado de runtime (no viene del JSON, se resetea en cada parse_scene_text_labels):
   bool blink_visible;
   uint32_t blink_accum_ms;
+  // Ultimo estado que draw_all_actors mando al panel (shown_valid=false: todavia ninguno).
+  // Solo se marca sucio el rect cuando blink_visible difiere de esto.
+  bool blink_shown_visible;
+  bool blink_shown_valid;
 };
 
 /** spec/scene-v0.md: rango Y (escena, inclusive) con su propio factor de scroll
@@ -3789,6 +3793,8 @@ static void parse_scene_text_labels(const char* scene_start, const char* scene_e
     }
     lbl->blink_visible = true;
     lbl->blink_accum_ms = 0;
+    lbl->blink_shown_visible = false;
+    lbl->blink_shown_valid = false;
     ++n;
   }
   s_text_label_count = n;
@@ -3999,17 +4005,29 @@ static void sprite_cache_touch(const char* json, const char* json_end, const cha
   resolve_sprite_asset(json, json_end, sprite_id, &sd, &inner, &inner_end);
 }
 
-static void prewarm_actor_sprites(const char* json, const char* json_end, int actor_index) {
-  if (actor_index < 0 || actor_index >= s_actor_count) {
-    return;
+/** Precarga en la cache el json del objeto, su sprite base (base_sprite_id, o su "sprite_id"
+ *  si es null) y todos los sprites de "animations". Si out_script no es null, devuelve ahi su
+ *  campo "script" ("" si no tiene). */
+static void prewarm_object_sprites(const char* json, const char* json_end, const char* obj_id,
+                                   const char* base_sprite_id, char* out_script,
+                                   size_t out_script_cap) {
+  if (out_script && out_script_cap > 0) {
+    out_script[0] = '\0';
   }
-  sprite_cache_touch(json, json_end, s_actors[actor_index].sprite_id);
-
   const char* obj_inner = nullptr;
   const char* obj_inner_end = nullptr;
-  if (!resolve_object_json(json, json_end, s_actors[actor_index].obj_id, &obj_inner,
-                           &obj_inner_end)) {
+  if (!resolve_object_json(json, json_end, obj_id, &obj_inner, &obj_inner_end)) {
     return;
+  }
+  char base_buf[48];
+  if (!base_sprite_id) {
+    base_buf[0] = '\0';
+    json_extract_string_for_key(obj_inner, obj_inner_end, "sprite_id", base_buf, sizeof base_buf);
+    base_sprite_id = base_buf;
+  }
+  sprite_cache_touch(json, json_end, base_sprite_id);
+  if (out_script && out_script_cap > 0) {
+    json_extract_string_for_key(obj_inner, obj_inner_end, "script", out_script, out_script_cap);
   }
 
   const char* key = strstr_bounded(obj_inner, obj_inner_end, "\"animations\"");
@@ -4044,6 +4062,14 @@ static void prewarm_actor_sprites(const char* json, const char* json_end, int ac
     }
     p = oe + 1;
   }
+}
+
+static void prewarm_actor_sprites(const char* json, const char* json_end, int actor_index) {
+  if (actor_index < 0 || actor_index >= s_actor_count) {
+    return;
+  }
+  prewarm_object_sprites(json, json_end, s_actors[actor_index].obj_id,
+                         s_actors[actor_index].sprite_id, nullptr, 0);
 }
 
 /** Busca `anim_name` en `animations` del objeto; resultado en buffer estatico (un hilo). */
@@ -4663,17 +4689,23 @@ static void draw_all_actors(void) {
   }
 
   // spec/scene-text-blink-v0.md: etiquetas con blink_ms > 0 no se hornearon en el snapshot
-  // estatico (ver draw_scene_text_labels), asi que se tratan aca como "siempre activas" --
-  // no tienen concepto de quieto/idle porque su contenido visible cambia con el tiempo aunque
-  // no se muevan. Se marca su rect dirty TODOS los fotogramas (no solo en el fotograma en que
-  // cambia blink_visible): mas simple que rastrear transiciones, y necesario para que un actor
-  // que pasa por encima la restaure/tape bien (mismo motivo que la Fase 2 de abajo existe para
-  // actores quietos). Entran a s_active_rects para que esa Fase 2 tambien las considere.
+  // estatico (ver draw_scene_text_labels). Su rect se marca dirty solo en el fotograma en que
+  // cambia blink_visible (y en el primero): antes se marcaba en todos, y una pantalla de
+  // titulo quieta reenviaba ~25k px por fotograma. Un actor que pasa por encima sigue bien sin
+  // marcarla: el restore de su propio rect borra la parte tapada y el bucle del final la
+  // redibuja (se redibuja entera cada fotograma que esta visible; donde nada esta sucio
+  // escribe los mismos pixeles). En el fotograma del cambio entra a s_active_rects para que
+  // la Fase 2 redibuje los actores quietos que el restore toca.
   for (int i = 0; i < s_text_label_count; ++i) {
-    const SceneTextLabel* lbl = &s_text_labels[i];
+    SceneTextLabel* lbl = &s_text_labels[i];
     if (lbl->blink_ms <= 0) {
       continue;
     }
+    if (lbl->blink_shown_valid && lbl->blink_shown_visible == lbl->blink_visible) {
+      continue;
+    }
+    lbl->blink_shown_visible = lbl->blink_visible;
+    lbl->blink_shown_valid = true;
     int lx0 = 0, ly0 = 0, lw = 0, lh = 0;
     if (!text_label_scene_bounds(lbl, &lx0, &ly0, &lw, &lh)) {
       continue;
@@ -5275,6 +5307,8 @@ bool turtle_scene_begin_runtime(const char* json, size_t json_len, const char* s
   for (int i = 0; i < s_actor_count; ++i) {
     prewarm_actor_sprites(json, json_end, i);
   }
+  // Sprites/tileset de las capas GUI: sin esto se leen de la SD en el primer paint (tiron).
+  turtle_gui_layer_prewarm_assets();
 
   if (s_runtime_tile_layer_count <= 0) {
     s_runtime_tile_layer_count =
@@ -5887,6 +5921,102 @@ bool turtle_scene_actor_var_get_at(int idx, const char* key, double* out_value) 
     }
   }
   return false;
+}
+
+void turtle_scene_prewarm_sprite(const char* sprite_id) {
+  if (!s_runtime_json || !s_runtime_json_end || !sprite_id || !sprite_id[0]) {
+    return;
+  }
+  sprite_cache_touch(s_runtime_json, s_runtime_json_end, sprite_id);
+}
+
+static bool is_id_char(char c) {
+  return isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-';
+}
+
+/** `id` aparece en text[0..len) como token entero (sin letras/digitos/_/- pegados). */
+static bool text_has_id_token(const char* text, size_t len, const char* id, size_t id_len) {
+  if (id_len == 0 || id_len > len) {
+    return false;
+  }
+  const char* end = text + len - id_len;
+  for (const char* p = text; p <= end; ++p) {
+    if (*p != id[0] || memcmp(p, id, id_len) != 0) {
+      continue;
+    }
+    const bool left_ok = (p == text) || !is_id_char(p[-1]);
+    const bool right_ok = (p == end) || !is_id_char(p[id_len]);
+    if (left_ok && right_ok) {
+      return true;
+    }
+  }
+  return false;
+}
+
+int turtle_scene_prewarm_objects_named_in(const char* text, size_t len, char (*out_stems)[40],
+                                          int max_stems) {
+  if (!s_runtime_json || !s_runtime_json_end || !text || len == 0) {
+    return 0;
+  }
+  const char* json = s_runtime_json;
+  const char* json_end = s_runtime_json_end;
+  const char* od = find_root_objects_dict_brace(json, json_end);
+  if (!od) {
+    return 0;
+  }
+  const char* od_end = json_object_end(od);
+  if (!od_end) {
+    return 0;
+  }
+  int n = 0;
+  const char* p = od + 1;
+  while (p < od_end) {
+    while (p < od_end && (isspace(static_cast<unsigned char>(*p)) || *p == ',')) {
+      ++p;
+    }
+    if (p >= od_end || *p != '"') {
+      break;
+    }
+    const char* ks = p + 1;
+    const char* ke = static_cast<const char*>(memchr(ks, '"', static_cast<size_t>(od_end - ks)));
+    if (!ke) {
+      break;
+    }
+    p = ke + 1;
+    while (p < od_end && *p != ':') {
+      ++p;
+    }
+    ++p;
+    while (p < od_end && isspace(static_cast<unsigned char>(*p))) {
+      ++p;
+    }
+    if (p >= od_end || *p != '{') {
+      break;
+    }
+    const char* ve = json_object_end(p);
+    if (!ve) {
+      break;
+    }
+    p = ve + 1;
+
+    char id[48];
+    const size_t id_len = static_cast<size_t>(ke - ks);
+    if (id_len == 0 || id_len >= sizeof id) {
+      continue;
+    }
+    memcpy(id, ks, id_len);
+    id[id_len] = '\0';
+    if (!text_has_id_token(text, len, id, id_len)) {
+      continue;
+    }
+    char stem[40];
+    prewarm_object_sprites(json, json_end, id, nullptr, stem, sizeof stem);
+    if (stem[0] && out_stems && n < max_stems) {
+      snprintf(out_stems[n], sizeof out_stems[n], "%s", stem);
+      ++n;
+    }
+  }
+  return n;
 }
 
 bool turtle_scene_load_sprite_pixels(const char* sprite_id, int frame_index, uint8_t* out_pixels,

@@ -89,6 +89,7 @@ from turtlestudio.tiles import (
 from turtlestudio.scene_editor import TilePickerWidget
 from turtlestudio.i18n import tr
 from turtlestudio.palette_policy import PALETTE_SIZE
+from turtlestudio.theme import set_role
 
 # Escala del preview (canvas 164x124 * PREVIEW_ZOOM).
 PREVIEW_ZOOM = 3
@@ -232,7 +233,7 @@ class GuiLayerEditorWidget(QWidget):
         top_row.addWidget(self.combo_preview_palette)
         top_row.addStretch()
         self.lbl_status = QLabel("")
-        self.lbl_status.setStyleSheet("color: #888;")
+        set_role(self.lbl_status, "muted")
         top_row.addWidget(self.lbl_status)
         outer.addLayout(top_row)
 
@@ -378,7 +379,7 @@ class GuiLayerEditorWidget(QWidget):
         self.chk_tiles_erase = QCheckBox(tr("common.eraser"))
         paint_row.addWidget(self.chk_tiles_erase)
         self.lbl_tiles_paint_hint = QLabel(tr("guilayer.tiles_paint_hint"))
-        self.lbl_tiles_paint_hint.setStyleSheet("color: #888;")
+        set_role(self.lbl_tiles_paint_hint, "muted")
         self.lbl_tiles_paint_hint.setWordWrap(True)
         paint_row.addWidget(self.lbl_tiles_paint_hint, stretch=1)
         sec_tiles.content_layout().addLayout(paint_row)
@@ -549,11 +550,11 @@ class GuiLayerEditorWidget(QWidget):
         self.preview.stroke_finished.connect(self._on_stroke_finished)
         self._set_tiles_controls_enabled(False)
         self.preview.setFixedSize(SCENE_PIXEL_W * PREVIEW_ZOOM, SCENE_PIXEL_H * PREVIEW_ZOOM)
-        self.preview.setStyleSheet("border: 1px solid #444; background: #222;")
+        set_role(self.preview, "frame")
         self.preview.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         preview_col.addWidget(self.preview)
         self.lbl_preview_hint = QLabel(tr("guilayer.preview_hint"))
-        self.lbl_preview_hint.setStyleSheet("color: #888;")
+        set_role(self.lbl_preview_hint, "muted")
         self.lbl_preview_hint.setWordWrap(True)
         self.lbl_preview_hint.setMaximumWidth(SCENE_PIXEL_W * PREVIEW_ZOOM)
         preview_col.addWidget(self.lbl_preview_hint)

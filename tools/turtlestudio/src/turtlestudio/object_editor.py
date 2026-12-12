@@ -50,6 +50,7 @@ from turtlestudio.sprites import (
     read_sprite_file,
     sprite_pixel_dimensions,
 )
+from turtlestudio.theme import set_role
 
 MAX_COORD = 256
 
@@ -445,7 +446,7 @@ class ObjectEditorWidget(QWidget):
         top_row.addWidget(self.btn_save)
         top_row.addStretch()
         self.lbl_status = QLabel("")
-        self.lbl_status.setStyleSheet("color: #888;")
+        set_role(self.lbl_status, "muted")
         top_row.addWidget(self.lbl_status)
         outer.addLayout(top_row)
 
@@ -481,7 +482,7 @@ class ObjectEditorWidget(QWidget):
         form.addRow(tr("object.name_label"), self.edit_name)
         sprite_row = QHBoxLayout()
         self.lbl_sprite_id = QLabel("—")
-        self.lbl_sprite_id.setStyleSheet("font-family: monospace;")
+        set_role(self.lbl_sprite_id, "mono")
         sprite_row.addWidget(self.lbl_sprite_id, stretch=1)
         self.btn_pick_sprite = QPushButton(tr("object.pick_sprite"))
         self.btn_pick_sprite.clicked.connect(self._action_pick_sprite)
@@ -547,7 +548,7 @@ class ObjectEditorWidget(QWidget):
 
         self.lbl_points = QLabel("")
         self.lbl_points.setWordWrap(True)
-        self.lbl_points.setStyleSheet("color: #888; font-size: 11px;")
+        set_role(self.lbl_points, "hint")
         coll_layout.addWidget(self.lbl_points)
 
         self.btn_auto_shape = QPushButton(tr("object.auto_shape"))

@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
 from turtlestudio.i18n import tr
 from turtlestudio.objects import list_object_json_stems, objects_dir
 from turtlestudio.sprite_picker_dialog import _THUMB_SIZE, _build_thumbnail
+from turtlestudio.theme import set_role
 
 
 def _object_sprite_id(project_root: Path, object_id: str) -> str:
@@ -83,7 +84,7 @@ class ObjectPickerDialog(QDialog):
 
         self._lbl_empty = QLabel(tr("object.pick_object_empty"))
         self._lbl_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._lbl_empty.setStyleSheet("color: #888;")
+        set_role(self._lbl_empty, "muted")
         self._lbl_empty.setVisible(False)
         layout.addWidget(self._lbl_empty)
 

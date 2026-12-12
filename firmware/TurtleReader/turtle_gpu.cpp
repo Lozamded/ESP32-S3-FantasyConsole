@@ -407,9 +407,20 @@ static size_t rgb_buffer_need(int panelW, int panelH) {
 // framebuffer esta al dia en todas partes, asi que siempre es el valor correcto.
 static void convert_panel_rect(uint16_t* dst, int px0, int py0, int pw, int ph) {
   const int16_t* lx = &s_lut_lx[px0];
+  const size_t row_px = static_cast<size_t>(pw);
+  int prev_fb_row = -1;
   for (int y = 0; y < ph; ++y) {
-    const uint8_t* row = &s_fb[s_lut_ly[py0 + y] * kW];
-    uint16_t* out = dst + static_cast<size_t>(y) * static_cast<size_t>(pw);
+    const int fb_row = s_lut_ly[py0 + y];
+    uint16_t* out = dst + static_cast<size_t>(y) * row_px;
+    // El escalado 124 -> 240 repite casi todas las filas del framebuffer: si esta fila del
+    // panel sale de la misma fila que la anterior, se copia la ya convertida (en este mismo
+    // llamado, asi que nunca queda vieja) en vez de volver a pasar por la paleta.
+    if (fb_row == prev_fb_row) {
+      memcpy(out, out - row_px, row_px * sizeof(uint16_t));
+      continue;
+    }
+    prev_fb_row = fb_row;
+    const uint8_t* row = &s_fb[fb_row * kW];
     for (int x = 0; x < pw; ++x) {
       out[x] = s_palette[row[lx[x]]];
     }

@@ -20,6 +20,8 @@ namespace {
 
 constexpr int kMaxActors = 96;
 constexpr int kMaxScriptStem = 40;
+// true mientras bind_actors_from_scene/bind_scene_script cargan scripts (ver load_update_ref).
+static bool s_prewarm_enabled = false;
 
 static lua_State* s_L = nullptr;
 static int s_update_ref[kMaxActors];
@@ -570,6 +572,129 @@ static void register_api(lua_State* L) {
  * al final del pcall del chunk. `owner_tag` solo se usa para prefijar logs (p.ej. "actor
  * 3" vs "escena") de manera identificable.
  */
+// Cache de scripts/<stem>.lua en PSRAM (fuente o bytecode, tal cual el archivo). Antes cada
+// actor y cada spawn() releia su script de la SD: 62 lecturas al entrar a una escena con 62
+// actores, y una en medio del frame por cada spawn() (tirones de 15-70 ms en lua_act). Los
+// scripts no cambian mientras corre el cartucho, asi que la cache vive toda la sesion. Sin
+// PSRAM no se cachea nada (la DRAM interna es demasiado escasa) y se lee de la SD como antes.
+constexpr int kMaxScriptCache = 32;
+struct ScriptCacheEntry {
+  char stem[kMaxScriptStem];
+  uint8_t* data;
+  size_t len;
+  uint32_t scanned_gen;  // s_prewarm_gen en que ya se buscaron sus spawn() (0 = nunca)
+};
+static ScriptCacheEntry s_script_cache[kMaxScriptCache];
+static int s_script_cache_count = 0;
+static uint32_t s_prewarm_gen = 0;
+
+struct ScriptBuf {
+  const uint8_t* data;
+  size_t len;
+  uint8_t* owned;            // buffer temporal a liberar (no cacheado), o null
+  ScriptCacheEntry* entry;   // entrada de cache, o null
+};
+
+static void script_release(ScriptBuf* sb) {
+  if (sb->owned) {
+    free(sb->owned);
+  }
+  sb->owned = nullptr;
+  sb->data = nullptr;
+  sb->len = 0;
+  sb->entry = nullptr;
+}
+
+/** Devuelve el contenido de /scripts/<stem>.lua, de la cache o de la SD. */
+static bool script_acquire(const char* stem, const char* owner_tag, ScriptBuf* out) {
+  out->data = nullptr;
+  out->len = 0;
+  out->owned = nullptr;
+  out->entry = nullptr;
+  for (int i = 0; i < s_script_cache_count; ++i) {
+    if (strcmp(s_script_cache[i].stem, stem) == 0) {
+      out->entry = &s_script_cache[i];
+      out->data = s_script_cache[i].data;
+      out->len = s_script_cache[i].len;
+      return true;
+    }
+  }
+
+  char path[64];
+  snprintf(path, sizeof path, "/scripts/%s.lua", stem);
+  if (!SD.exists(path)) {
+    Serial.printf("turtle_actor_lua (%s): falta %s\n", owner_tag, path);
+    return false;
+  }
+  File f = SD.open(path, FILE_READ);
+  if (!f) {
+    Serial.printf("turtle_actor_lua (%s): no abrio %s\n", owner_tag, path);
+    return false;
+  }
+  // Lectura de un solo golpe a un buffer propio (no un String): scripts/<stem>.lua puede
+  // ser texto Lua o bytecode Lua 5.4 precompilado (TurtleStudio exporta bytecode cuando
+  // puede, ver tools/turtlestudio/lua_bytecode.py) -- el bytecode trae bytes arbitrarios,
+  // incluido \0, que un String armado caracter a caracter no esta pensado para cargar.
+  // luaL_loadbuffer ya toma un largo explicito, no depende de terminador nulo.
+  const size_t len = f.size();
+  const size_t alloc = len > 0 ? len : 1;
+  const bool can_cache =
+      s_script_cache_count < kMaxScriptCache && strlen(stem) < sizeof s_script_cache[0].stem;
+  uint8_t* buf = can_cache ? static_cast<uint8_t*>(heap_caps_malloc(alloc, MALLOC_CAP_SPIRAM))
+                           : nullptr;
+  const bool cached = buf != nullptr;
+  if (!buf) {
+    buf = static_cast<uint8_t*>(malloc(alloc));
+  }
+  if (!buf) {
+    Serial.printf("turtle_actor_lua (%s): sin RAM para %s (%u bytes)\n", owner_tag, path,
+                  static_cast<unsigned>(len));
+    f.close();
+    return false;
+  }
+  const size_t got = f.read(buf, len);
+  f.close();
+  if (got != len) {
+    Serial.printf("turtle_actor_lua (%s): lectura incompleta %s (%u/%u bytes)\n", owner_tag,
+                  path, static_cast<unsigned>(got), static_cast<unsigned>(len));
+    free(buf);
+    return false;
+  }
+  out->data = buf;
+  out->len = len;
+  if (cached) {
+    ScriptCacheEntry* e = &s_script_cache[s_script_cache_count++];
+    snprintf(e->stem, sizeof e->stem, "%s", stem);
+    e->data = buf;
+    e->len = len;
+    e->scanned_gen = 0;
+    out->entry = e;
+  } else {
+    out->owned = buf;
+  }
+  return true;
+}
+
+/** Precarga lo que el script de `entry` puede crear con spawn(): json y sprites de los objetos
+ *  que nombra (turtle_scene) y sus propios scripts, recursivamente (un objeto creado puede a
+ *  su vez crear otros). Una vez por script y por escena (scanned_gen). */
+static void prewarm_spawn_targets(ScriptCacheEntry* entry, int depth) {
+  if (!entry || entry->scanned_gen == s_prewarm_gen || depth > 4) {
+    return;
+  }
+  entry->scanned_gen = s_prewarm_gen;
+  char stems[8][40];
+  const int n = turtle_scene_prewarm_objects_named_in(reinterpret_cast<const char*>(entry->data),
+                                                       entry->len, stems, 8);
+  for (int i = 0; i < n; ++i) {
+    ScriptBuf sb;
+    if (script_acquire(stems[i], "precarga", &sb)) {
+      prewarm_spawn_targets(sb.entry, depth + 1);
+      script_release(&sb);
+    }
+  }
+}
+
 static int load_update_ref(const char* stem, const char* owner_tag) {
   if (!s_L || !stem || !stem[0]) {
     return LUA_NOREF;
@@ -578,42 +703,18 @@ static int load_update_ref(const char* stem, const char* owner_tag) {
   char path[64];
   snprintf(path, sizeof path, "/scripts/%s.lua", stem);
 
-  if (!SD.exists(path)) {
-    Serial.printf("turtle_actor_lua (%s): falta %s\n", owner_tag, path);
+  ScriptBuf sb;
+  if (!script_acquire(stem, owner_tag, &sb)) {
     return LUA_NOREF;
   }
-
-  File f = SD.open(path, FILE_READ);
-  if (!f) {
-    Serial.printf("turtle_actor_lua (%s): no abrio %s\n", owner_tag, path);
-    return LUA_NOREF;
-  }
-
-  // Lectura de un solo golpe a un buffer propio (no un String): scripts/<stem>.lua puede
-  // ser texto Lua o bytecode Lua 5.4 precompilado (TurtleStudio exporta bytecode cuando
-  // puede, ver tools/turtlestudio/lua_bytecode.py) -- el bytecode trae bytes arbitrarios,
-  // incluido \0, que un String armado caracter a caracter no esta pensado para cargar.
-  // luaL_loadbuffer ya toma un largo explicito, no depende de terminador nulo.
-  const size_t len = f.size();
-  uint8_t* buf = static_cast<uint8_t*>(malloc(len > 0 ? len : 1));
-  if (!buf) {
-    Serial.printf("turtle_actor_lua (%s): sin RAM para %s (%u bytes)\n", owner_tag, path,
-                  static_cast<unsigned>(len));
-    f.close();
-    return LUA_NOREF;
-  }
-  const size_t got = f.read(buf, len);
-  f.close();
-  if (got != len) {
-    Serial.printf("turtle_actor_lua (%s): lectura incompleta %s (%u/%u bytes)\n", owner_tag,
-                  path, static_cast<unsigned>(got), static_cast<unsigned>(len));
-    free(buf);
-    return LUA_NOREF;
+  // Solo al armar la escena (bind_*), no en cada spawn(): ahi ya esta todo precargado.
+  if (s_prewarm_enabled) {
+    prewarm_spawn_targets(sb.entry, 0);
   }
 
   const char* chunk_name = path;
-  int st = luaL_loadbuffer(s_L, reinterpret_cast<const char*>(buf), len, chunk_name);
-  free(buf);
+  int st = luaL_loadbuffer(s_L, reinterpret_cast<const char*>(sb.data), sb.len, chunk_name);
+  script_release(&sb);
   if (st != LUA_OK) {
     Serial.printf("turtle_actor_lua (%s): carga %s: %s\n", owner_tag, path,
                   lua_tostring(s_L, -1));
@@ -846,6 +947,10 @@ void turtle_actor_lua_bind_actors_from_scene(void) {
   if (s_script_actor_count > kMaxActors) {
     s_script_actor_count = kMaxActors;
   }
+  // Nueva escena: la cache de sprites/objetos de turtle_scene se vacio, hay que volver a
+  // precargar lo que crean los spawn() (aunque los scripts ya esten en cache).
+  ++s_prewarm_gen;
+  s_prewarm_enabled = true;
 
   for (int i = 0; i < s_script_actor_count; ++i) {
     char stem[kMaxScriptStem];
@@ -864,6 +969,7 @@ void turtle_actor_lua_bind_actors_from_scene(void) {
       s_update_ref[i] = ref;
     }
   }
+  s_prewarm_enabled = false;
   turtle_scene_actor_set_lua_target(-1);
 }
 
@@ -882,7 +988,9 @@ void turtle_actor_lua_bind_scene_script(void) {
   if (!turtle_scene_script_stem(stem, sizeof stem)) {
     return;
   }
+  s_prewarm_enabled = true;
   s_scene_update_ref = load_update_ref(stem, "escena");
+  s_prewarm_enabled = false;
 }
 
 void turtle_actor_lua_tick_scene(uint32_t delta_ms) {

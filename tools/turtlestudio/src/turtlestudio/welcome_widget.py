@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 
 from turtlestudio.i18n import tr
 from turtlestudio.project import read_project_display_name
+from turtlestudio.theme import set_role
 
 
 class WelcomeWidget(QWidget):
@@ -35,7 +36,7 @@ class WelcomeWidget(QWidget):
 
         title = QLabel(tr("welcome.title"))
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title.setStyleSheet("font-size: 20px; font-weight: bold;")
+        set_role(title, "title")
         outer.addWidget(title)
 
         self._recent_label = QLabel(tr("welcome.recent_label"))

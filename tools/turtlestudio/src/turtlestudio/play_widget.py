@@ -28,6 +28,7 @@ from turtlestudio.i18n import tr
 from turtlestudio.project import MANIFEST_NAME, manifest_path, parse_viewport_from_manifest
 from turtlestudio.scene_editor import _normalize_row, _rgba_floats_to_qimage
 from turtlestudio.tiles import parse_tile_px_from_manifest
+from turtlestudio.theme import set_role
 
 # Arrow keys -> D-pad; Z/X/C/V -> A/B/C/D (convencion tipo emulador SNES9x);
 # Enter/Backspace -> START/BACK, A/S -> L/R (como mGBA).
@@ -166,7 +167,7 @@ class PlayWidget(QWidget):
         outer.setContentsMargins(6, 6, 6, 6)
 
         self._status_label = QLabel("")
-        self._status_label.setStyleSheet("color: #c0392b;")
+        set_role(self._status_label, "danger")
         self._status_label.setVisible(False)
         outer.addWidget(self._status_label)
 
@@ -194,7 +195,7 @@ class PlayWidget(QWidget):
         outer.addLayout(toolbar)
 
         legend = QLabel(tr("play.keymap_legend"))
-        legend.setStyleSheet("color: #888; font-size: 11px;")
+        set_role(legend, "hint")
         outer.addWidget(legend)
 
         body = QHBoxLayout()

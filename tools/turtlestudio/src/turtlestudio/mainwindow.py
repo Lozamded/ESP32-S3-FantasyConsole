@@ -11,13 +11,13 @@ from PyQt6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
-    QHBoxLayout,
     QLabel,
     QMainWindow,
     QMessageBox,
-    QPushButton,
+    QSizePolicy,
     QSplitter,
     QStackedWidget,
+    QToolBar,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -39,7 +39,7 @@ from turtlestudio.sprite_editor import SpriteEditorWidget
 from turtlestudio.tileset_editor import TilesetEditorWidget
 from turtlestudio.translation_editor import TranslationEditorWidget
 from turtlestudio.welcome_widget import WelcomeWidget
-from turtlestudio.workspace_tabs import TabKind, TabRef, WorkspaceTabs
+from turtlestudio.workspace_tabs import BOARD_ORDER, TabKind, TabRef, WorkspaceTabs
 from turtlestudio.project import (
     MANIFEST_NAME,
     STANDARD_SUBDIRS,
@@ -48,6 +48,7 @@ from turtlestudio.project import (
     load_project,
     read_project_display_name,
 )
+from turtlestudio.theme import apply_theme, set_role
 
 # Section label (Spanish, matches the old tool) -> project-relative directory.
 # Dispatch is by directory, not file suffix: every TurtleStudio asset is plain
@@ -94,7 +95,7 @@ class _PlaceholderPage(QWidget):
         layout = QVBoxLayout(self)
         label = QLabel(text)
         label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        label.setStyleSheet("color: #888; font-size: 14px;")
+        set_role(label, "muted")
         layout.addWidget(label)
 
 
@@ -112,8 +113,10 @@ class MainWindow(QMainWindow):
         self.resize(1280, 720)
 
         self._build_menu()
+        self._build_toolbar()
         self._build_ui()
         self._build_undo_shortcuts()
+        self._update_project_actions()
 
         if project_root is not None:
             self.open_project(project_root)
@@ -141,6 +144,90 @@ class MainWindow(QMainWindow):
         export_action.triggered.connect(self._action_show_export)
         file_menu.addAction(export_action)
 
+    # -- main toolbar -----------------------------------------------
+
+    def _build_toolbar(self) -> None:
+        """The engine-style command strip under the menu: project (new, open, save),
+        history (undo, redo), the asset tree, Play and Export, and on the right the
+        open project's name and target board. Styled by theme.py (#MainToolbar)."""
+        bar = QToolBar(tr("mainwindow.menu_file"), self)
+        bar.setObjectName("MainToolbar")
+        bar.setMovable(False)
+        bar.setFloatable(False)
+        bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        bar.toggleViewAction().setVisible(False)
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, bar)
+        self.main_toolbar = bar
+
+        def action(key: str, slot, shortcut: QKeySequence | None = None) -> QAction:
+            a = QAction(tr(f"mainwindow.tb_{key}"), self)
+            a.setToolTip(tr(f"mainwindow.tb_{key}_tip"))
+            if shortcut is not None:
+                a.setShortcut(shortcut)
+            a.triggered.connect(slot)
+            bar.addAction(a)
+            return a
+
+        action("new", self._action_new_project)
+        action("open", self._action_open_project)
+        self.act_save = action("save", self._action_save, QKeySequence.StandardKey.Save)
+        bar.addSeparator()
+        # Ctrl+Z / Ctrl+Y stay on the QShortcuts of _build_undo_shortcuts (they also cover
+        # Ctrl+Y on every platform); these buttons route to the same handlers
+        self.act_undo = action("undo", self._action_undo)
+        self.act_redo = action("redo", self._action_redo)
+        bar.addSeparator()
+        self.act_assets = action("assets", lambda: None)
+        self.act_assets.setCheckable(True)
+        self.act_assets.toggled.connect(self._on_toggle_project_tree)
+        bar.addSeparator()
+        self.act_play = action("play", self._action_play, QKeySequence("F5"))
+        play_btn = bar.widgetForAction(self.act_play)
+        if play_btn is not None:
+            play_btn.setObjectName("PlayButton")
+        self.act_export = action("export", self._action_show_export)
+
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        bar.addWidget(spacer)
+        self.lbl_project_name = QLabel(tr("mainwindow.no_project"))
+        self.lbl_project_name.setObjectName("ProjectName")
+        bar.addWidget(self.lbl_project_name)
+        self.lbl_board = QLabel()
+        self.lbl_board.setObjectName("BoardChip")
+        self.lbl_board.setToolTip(tr("mainwindow.target_board_label"))
+        self.lbl_board.setVisible(False)
+        self._board_action = bar.addWidget(self.lbl_board)
+
+    def _update_project_actions(self) -> None:
+        has_project = self.project is not None
+        for a in (self.act_save, self.act_undo, self.act_redo, self.act_assets, self.act_play, self.act_export):
+            a.setEnabled(has_project)
+        if self.project is None:
+            self.lbl_project_name.setText(tr("mainwindow.no_project"))
+            self._board_action.setVisible(False)
+            return
+        self.lbl_project_name.setText(self.project.name)
+        board = self.project.target_board
+        self._board_action.setVisible(board is not None)
+        if board is not None:
+            self.lbl_board.setText(tr(dict(BOARD_ORDER)[board]))
+
+    def _action_save(self) -> None:
+        """Ctrl+S / Save: the visible editor's own save (each keeps its Save button;
+        editors without one, like Play or Export, are skipped)."""
+        widget = self.center_stack.currentWidget()
+        for name in ("save", "_action_save"):
+            fn = getattr(widget, name, None)
+            if callable(fn):
+                fn()
+                return
+
+    def _action_play(self) -> None:
+        self.workspace_tabs.select(TabKind.PLAY_MODE)
+        if self.play_widget.play_button.isEnabled():
+            self.play_widget.play_button.click()
+
     # -- ui ---------------------------------------------------------
 
     def _build_ui(self) -> None:
@@ -154,24 +241,14 @@ class MainWindow(QMainWindow):
         outer_layout.addWidget(self.workspace_tabs)
 
         # Arbol de assets: oculto por defecto (usa mucho ancho para lo poco que se
-        # consulta) -- este boton lo muestra/oculta; vive fuera del splitter para
-        # seguir visible aunque el arbol este oculto.
-        toggle_row = QHBoxLayout()
-        toggle_row.setContentsMargins(8, 0, 8, 4)
-        self.btn_toggle_project_tree = QPushButton(tr("mainwindow.show_asset_tree"))
-        self.btn_toggle_project_tree.setCheckable(True)
-        self.btn_toggle_project_tree.setChecked(False)
-        self.btn_toggle_project_tree.toggled.connect(self._on_toggle_project_tree)
-        toggle_row.addWidget(self.btn_toggle_project_tree)
-        toggle_row.addStretch(1)
-        outer_layout.addLayout(toggle_row)
-
+        # consulta) -- el boton Assets de la barra principal lo muestra/oculta.
         splitter = QSplitter(Qt.Orientation.Horizontal)
         outer_layout.addWidget(splitter, stretch=1)
 
         self.project_tree = QTreeWidget()
         self.project_tree.setHeaderHidden(True)
         self.project_tree.itemDoubleClicked.connect(self._on_tree_double_click)
+        self.project_tree.setMinimumWidth(220)
         self.project_tree.setVisible(False)
         splitter.addWidget(self.project_tree)
 
@@ -395,7 +472,7 @@ class MainWindow(QMainWindow):
         self.project_root = root
         self._remember_recent_project(root)
         self.setWindowTitle(f"TurtleStudio — {info.name}")
-        self.workspace_tabs.set_target_board(info.target_board)
+        self._update_project_actions()
         self.palette_editor.set_project_root(root)
         self.sprite_editor.set_project_root(root)
         self.scene_editor.set_project_root(root)
@@ -418,9 +495,6 @@ class MainWindow(QMainWindow):
 
     def _on_toggle_project_tree(self, checked: bool) -> None:
         self.project_tree.setVisible(checked)
-        self.btn_toggle_project_tree.setText(
-            tr("mainwindow.hide_asset_tree") if checked else tr("mainwindow.show_asset_tree")
-        )
 
     def _refresh_project_tree(self) -> None:
         self.project_tree.clear()
@@ -530,6 +604,7 @@ class MainWindow(QMainWindow):
 
 def run_studio(project_path: Path | None = None) -> int:
     app = QApplication(sys.argv)
+    apply_theme(app)
     window = MainWindow(project_path)
     window.show()
     return app.exec()

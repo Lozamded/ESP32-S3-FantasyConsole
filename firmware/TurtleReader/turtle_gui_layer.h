@@ -22,6 +22,10 @@
  */
 void turtle_gui_layer_begin_scene(const char* bundle_json, size_t bundle_json_len);
 
+/** Precarga (cache de turtle_scene) los sprites y el tileset que usan las capas cargadas, asi
+ *  el primer paint no lee de la SD. Llamado desde turtle_scene_begin_runtime. */
+void turtle_gui_layer_prewarm_assets(void);
+
 /** Libera estado interno. Se llama en cambio de cart. */
 void turtle_gui_layer_release(void);
 

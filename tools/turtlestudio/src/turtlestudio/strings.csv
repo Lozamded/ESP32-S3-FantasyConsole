@@ -100,8 +100,8 @@ scene.tile_layer_hint,Cambia a modo 'Dibujar' y elige 'Capa de pintura' a la der
 scene.tile_layer_px_mismatch,"⚠ Este tileset usa {tileset_px}px pero el proyecto usa {project_px}px -- no se dibujara.","⚠ This tileset uses {tileset_px}px but the project uses {project_px}px -- it will not render."
 scene.collision_layer_label,Capa de colision:,Collision layer:
 scene.collision_layer_hint,Unica capa de tiles que bloquea actores (solido/oneway); las otras 3 son solo decorativas aunque tengan colision propia.,Only tile layer that blocks actors (solid/one-way); the other 3 are decoration only even if their own tiles have collision set.
-scene.objects_group,Objetos en la escena,Objects in the scene
-scene.object_catalog_label,Catalogo (arrastra al lienzo para colocar):,Catalog (drag onto the canvas to place):
+scene.objects_group,Objeto seleccionado,Selected object
+scene.object_catalog_label,Arrastra un objeto al lienzo para colocarlo o selecciónalo y pulsa Añadir.,Drag an object onto the canvas to place it or select it and press Add.
 scene.object_filter_placeholder,Filtrar por nombre...,Filter by name...
 scene.object_catalog_drag_hint,Arrastra un objeto al lienzo para colocarlo ahi; o seleccionalo y usa Añadir.,Drag an object onto the canvas to place it there; or select it and use Add.
 scene.add_object,Añadir,Add
@@ -116,7 +116,7 @@ scene.object_tags_placeholder,separados por coma,comma-separated
 scene.object_tags_tooltip,Tags separados por coma para find_by_tag en scripts (hasta 6 tags de hasta 20 caracteres cada uno).,Comma-separated tags for find_by_tag in scripts (up to 6 tags of up to 20 characters each).
 scene.object_props_label,Props,Props
 scene.object_props_add_tooltip,Agregar variable exportada,Add exported variable
-scene.text_labels_group,Etiquetas de texto,Text labels
+scene.text_labels_group,Etiqueta de texto,Text label
 scene.add_label,Añadir,Add
 scene.remove_label,Quitar,Remove
 scene.label_id_label,Id:,Id:
@@ -225,8 +225,6 @@ background.import_file_filter,Imagenes (*.png *.jpg *.jpeg *.webp *.bmp),Images 
 background.import_alpha_cutoff_label,Umbral alfa (%):,Alpha cutoff (%):
 background.import_no_background_open,Abre o crea un fondo primero.,Open or create a background first.
 background.import_load_error,No se pudo cargar la imagen: {e},Could not load the image: {e}
-mainwindow.show_asset_tree,Mostrar assets ▸,Show assets ▸
-mainwindow.hide_asset_tree,Ocultar assets ▾,Hide assets ▾
 mainwindow.section_sprites,Sprites,Sprites
 mainwindow.section_objects,Objetos,Objects
 mainwindow.section_fonts,Fuentes,Fonts
@@ -575,3 +573,27 @@ scene.object_links_too_long,El id destino supera {n} caracteres: el firmware no 
 scene.link_problem_missing,{id}: el enlace '{name}' apunta a una instancia que no existe,{id}: link '{name}' points to an instance that doesn't exist
 scene.link_problem_self,{id}: el enlace '{name}' apunta a si misma,{id}: link '{name}' points to itself
 scene.link_problem_too_long,{id}: el destino del enlace '{name}' supera {n} caracteres (el firmware no lo encontraria),{id}: link '{name}' target is longer than {n} characters (the firmware won't find it)
+mainwindow.tb_new,Nuevo,New
+mainwindow.tb_new_tip,Nuevo proyecto,New project
+mainwindow.tb_open,Abrir,Open
+mainwindow.tb_open_tip,Abrir proyecto,Open project
+mainwindow.tb_save,Guardar,Save
+mainwindow.tb_save_tip,Guardar el editor actual (Ctrl+S),Save the current editor (Ctrl+S)
+mainwindow.tb_undo,Deshacer,Undo
+mainwindow.tb_undo_tip,Deshacer (Ctrl+Z),Undo (Ctrl+Z)
+mainwindow.tb_redo,Rehacer,Redo
+mainwindow.tb_redo_tip,Rehacer (Ctrl+Shift+Z / Ctrl+Y),Redo (Ctrl+Shift+Z / Ctrl+Y)
+mainwindow.tb_assets,Assets,Assets
+mainwindow.tb_assets_tip,Mostrar u ocultar el árbol de assets,Show or hide the asset tree
+mainwindow.tb_play,▶ Jugar,▶ Play
+mainwindow.tb_play_tip,Probar el juego en la pestaña Jugar (F5),Run the game in the Play tab (F5)
+mainwindow.tb_export,Exportar,Export
+mainwindow.tb_export_tip,Exportar el cartucho para la SD,Export the cartridge for the SD card
+mainwindow.no_project,Sin proyecto,No project
+scene.panel_hierarchy,Jerarquía,Hierarchy
+scene.panel_inspector,Inspector,Inspector
+scene.node_scene,Escena,Scene
+scene.node_camera,Cámara y HUD,Camera & HUD
+scene.hier_objects,Objetos ({n}),Objects ({n})
+scene.hier_labels,Etiquetas de texto ({n}),Text labels ({n})
+scene.library_title,Biblioteca de objetos,Object library

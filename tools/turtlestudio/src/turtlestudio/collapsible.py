@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QToolButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 
 class CollapsibleSection(QWidget):
@@ -23,14 +23,9 @@ class CollapsibleSection(QWidget):
         self._toggle.setCheckable(True)
         self._toggle.setChecked(expanded)
         self._toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self._toggle.setSizePolicy(
-            self._toggle.sizePolicy().horizontalPolicy(),
-            self._toggle.sizePolicy().verticalPolicy(),
-        )
-        self._toggle.setStyleSheet(
-            "QToolButton { border: none; font-weight: bold; padding: 6px 4px; text-align: left; }"
-            "QToolButton:hover { background-color: rgba(255, 255, 255, 24); }"
-        )
+        # styled by the app theme (theme.py: QToolButton#SectionHeader)
+        self._toggle.setObjectName("SectionHeader")
+        self._toggle.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._toggle.clicked.connect(self._on_clicked)
 
         self._content = QWidget(self)

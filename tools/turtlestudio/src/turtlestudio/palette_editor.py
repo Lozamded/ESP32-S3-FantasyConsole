@@ -39,6 +39,7 @@ from turtlestudio.build import (
 from turtlestudio.edit_history import SnapshotHistory
 from turtlestudio.i18n import tr
 from turtlestudio.palette_policy import PALETTE_SIZE, TRANSPARENT_PALETTE_INDEX
+from turtlestudio.theme import compact, set_role
 
 SLOT_SIZE = 34
 SLOT_GAP = 2
@@ -243,15 +244,17 @@ class PaletteEditorWidget(QWidget):
         toolbar.addWidget(self.combo_palette)
         self.btn_new = QPushButton(tr("palette.new"))
         self.btn_new.setFixedWidth(70)
+        compact(self.btn_new)
         self.btn_new.clicked.connect(self._action_new_palette)
         toolbar.addWidget(self.btn_new)
         self.btn_save = QPushButton(tr("common.save"))
         self.btn_save.setFixedWidth(70)
+        compact(self.btn_save)
         self.btn_save.clicked.connect(self._action_save)
         toolbar.addWidget(self.btn_save)
         toolbar.addStretch()
         self.lbl_status = QLabel("")
-        self.lbl_status.setStyleSheet("color: #888;")
+        set_role(self.lbl_status, "muted")
         toolbar.addWidget(self.lbl_status)
         root_layout.addLayout(toolbar)
 
@@ -272,7 +275,7 @@ class PaletteEditorWidget(QWidget):
         left_vbox.addWidget(scroll)
 
         self.lbl_slot = QLabel(tr("palette.slot_hint", index=0, ti=TRANSPARENT_PALETTE_INDEX))
-        self.lbl_slot.setStyleSheet("color: #aaa; font-size: 11px;")
+        set_role(self.lbl_slot, "hint")
         self.lbl_slot.setWordWrap(True)
         left_vbox.addWidget(self.lbl_slot)
         left_vbox.addStretch()
@@ -296,7 +299,7 @@ class PaletteEditorWidget(QWidget):
         self.lbl_hex = QLineEdit("#000000")
         self.lbl_hex.setFixedWidth(90)
         self.lbl_hex.setMaxLength(7)
-        self.lbl_hex.setStyleSheet("font-family: monospace; font-size: 14px;")
+        set_role(self.lbl_hex, "mono")
         self.lbl_hex.setPlaceholderText("#rrggbb")
         self.lbl_hex.editingFinished.connect(self._on_hex_edited)
         swatch_row.addWidget(self.lbl_hex)
@@ -336,7 +339,7 @@ class PaletteEditorWidget(QWidget):
         self.btn_browse.clicked.connect(self._action_browse_image)
         browse_row.addWidget(self.btn_browse)
         self.lbl_image_name = QLabel(tr("palette.no_image"))
-        self.lbl_image_name.setStyleSheet("color: #888; font-size: 11px;")
+        set_role(self.lbl_image_name, "hint")
         browse_row.addWidget(self.lbl_image_name, 1)
         import_vbox.addLayout(browse_row)
 
@@ -345,11 +348,11 @@ class PaletteEditorWidget(QWidget):
         self.image_preview.setFixedSize(64, 64)
         self.image_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image_preview.setFrameShape(QLabel.Shape.Box)
-        self.image_preview.setStyleSheet("background: #1a1a2e;")
+        set_role(self.image_preview, "frame")
         img_row.addWidget(self.image_preview)
 
         img_hint = QLabel(tr("palette.image_hint"))
-        img_hint.setStyleSheet("color: #888; font-size: 11px;")
+        set_role(img_hint, "hint")
         img_hint.setWordWrap(True)
         img_row.addWidget(img_hint, 1)
         import_vbox.addLayout(img_row)

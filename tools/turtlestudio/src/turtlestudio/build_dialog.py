@@ -36,6 +36,7 @@ from turtlestudio.i18n import tr
 from turtlestudio.palette_policy import TRANSPARENT_PALETTE_INDEX
 from turtlestudio.project import manifest_path
 from turtlestudio.verify_package import verify_package_dir
+from turtlestudio.theme import compact, set_role
 
 _VALID_LUA_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _GV_TYPES = ("int", "float", "string", "bool")
@@ -85,6 +86,7 @@ class _GVRow(QWidget):
 
         btn_del = QPushButton("×")
         btn_del.setFixedWidth(26)
+        compact(btn_del)
         btn_del.setToolTip(tr("build.gv_delete_tooltip"))
         btn_del.clicked.connect(on_delete)
         row.addWidget(btn_del)
@@ -236,7 +238,7 @@ class BuildDialogWidget(QWidget):
 
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
-        self.log.setStyleSheet("font-family: monospace;")
+        set_role(self.log, "mono")
         outer.addWidget(self.log, stretch=1)
 
     # ------------------------------------------------------------------

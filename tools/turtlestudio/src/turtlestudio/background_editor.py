@@ -53,6 +53,7 @@ from turtlestudio.project import (
 from turtlestudio.scene_editor import _tool_icon
 from turtlestudio.sprite_editor import SpriteCanvas, Tool
 from turtlestudio.sprites import normalize_palette_rows, solid_fill_indices
+from turtlestudio.theme import TOKENS, set_role
 
 MODE_SOLID = "solid"
 MODE_INDEXED = "indexed"
@@ -139,7 +140,7 @@ class BackgroundEditorWidget(QWidget):
         top_row.addWidget(self.btn_save)
         top_row.addStretch()
         self.lbl_status = QLabel("")
-        self.lbl_status.setStyleSheet("color: #888;")
+        set_role(self.lbl_status, "muted")
         top_row.addWidget(self.lbl_status)
         outer.addLayout(top_row)
 
@@ -222,7 +223,7 @@ class BackgroundEditorWidget(QWidget):
         form.addRow(self.btn_import)
         self.lbl_solid_preview = QLabel("")
         self.lbl_solid_preview.setFixedSize(60, 24)
-        self.lbl_solid_preview.setStyleSheet("border: 1px solid #555;")
+        set_role(self.lbl_solid_preview, "frame")
         form.addRow(tr("background.solid_color_label"), self.lbl_solid_preview)
         side.addLayout(form)
 
@@ -293,7 +294,7 @@ class BackgroundEditorWidget(QWidget):
         colors = self.grid.colors()
         if 0 <= self.solid_index < len(colors):
             r, g, b = colors[self.solid_index]
-            self.lbl_solid_preview.setStyleSheet(f"background-color: rgb({r},{g},{b}); border: 1px solid #555;")
+            self.lbl_solid_preview.setStyleSheet(f"background-color: rgb({r},{g},{b}); border: 1px solid {TOKENS['border_strong']};")
 
     def _mark_dirty(self) -> None:
         self._dirty = True

@@ -223,6 +223,19 @@ bool turtle_scene_load_sprite_pixels(const char* sprite_id, int frame_index, uin
 struct TurtleTileset;
 const TurtleTileset* turtle_scene_gui_tileset(const char* tileset_id);
 
+/** Precarga un sprite en la cache de la escena activa (sin dibujarlo). Para las capas GUI. */
+void turtle_scene_prewarm_sprite(const char* sprite_id);
+
+/**
+ * Precarga los objetos del bundle cuyo id aparece como token en `text` (el fuente o bytecode
+ * de un script: tipicamente `spawn("id", ...)`): su json y sus sprites, para que el primer
+ * spawn() no lea de la SD en medio de un frame. Devuelve cuantos stems de script escribio en
+ * out_stems (los de esos objetos que tienen "script"). Un id que aparece en un comentario
+ * tambien se precarga: cuesta tiempo de carga de escena, nunca un error.
+ */
+int turtle_scene_prewarm_objects_named_in(const char* text, size_t len, char (*out_stems)[40],
+                                          int max_stems);
+
 /**
  * Instancia un nuevo actor en runtime a partir del objeto `obj_id` del bundle activo.
  * Equivale a colocar el objeto en la escena via TurtleStudio, pero ocurre mid-frame.

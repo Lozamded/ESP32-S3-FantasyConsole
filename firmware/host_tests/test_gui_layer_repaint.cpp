@@ -68,6 +68,7 @@ bool turtle_scene_load_sprite_pixels(const char* sprite_id, int, uint8_t* out, s
   return true;
 }
 
+void turtle_scene_prewarm_sprite(const char*) {}
 const TurtleTileset* turtle_scene_gui_tileset(const char*) {
   return nullptr;
 }

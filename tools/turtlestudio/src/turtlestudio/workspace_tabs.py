@@ -1,4 +1,4 @@
-"""Tab bar under the menu — fixed workspace tabs, one per editor.
+"""Tab bar under the main toolbar — fixed workspace tabs, one per editor.
 
 Mirrors Semi-FantasyConsole/tortustudio/workspace_tabs.py's pattern (a QTabBar
 placed above the project-tree/editor splitter, switching center_stack), trimmed
@@ -10,8 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
-from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QTabBar, QWidget
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtWidgets import QHBoxLayout, QTabBar, QWidget
 
 from turtlestudio.i18n import tr
 from turtlestudio.project import TargetBoard
@@ -45,7 +45,8 @@ class TabRef:
 
 
 class WorkspaceTabs(QWidget):
-    """Tab strip placed directly under the menu bar."""
+    """Tab strip placed under the main toolbar (the board is shown there, see
+    MainWindow._build_toolbar); styled by theme.py as an engine's workspace tabs."""
 
     tab_selected = pyqtSignal(TabRef)
 
@@ -74,26 +75,18 @@ class WorkspaceTabs(QWidget):
         self.tab_bar.setExpanding(False)
         self.tab_bar.currentChanged.connect(self._on_current_changed)
 
-        self._board_label_prefix = QLabel(tr("mainwindow.target_board_label"))
-        self.board_label = QLabel()
+        self.tab_bar.setDrawBase(False)
+        # a plain QWidget subclass only paints its stylesheet background with this
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 4, 8, 0)
+        layout.setContentsMargins(8, 0, 8, 0)
         layout.addWidget(self.tab_bar)
         layout.addStretch(1)
-        layout.addWidget(self._board_label_prefix)
-        layout.addWidget(self.board_label)
 
         for kind, label_key in self._ORDER:
             self.tab_bar.addTab(tr(label_key))
             self._refs.append(TabRef(kind=kind))
-
-    def set_target_board(self, board: TargetBoard | None) -> None:
-        if board is None:
-            self.board_label.clear()
-            return
-        label_key = dict(BOARD_ORDER)[board]
-        self.board_label.setText(tr(label_key))
 
     def _index_of(self, kind: TabKind) -> int:
         for i, (k, _label_key) in enumerate(self._ORDER):
