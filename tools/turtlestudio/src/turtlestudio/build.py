@@ -685,9 +685,9 @@ def append_lua_scripts_sidecar(
         elif compile_script and not bytecode_ok and not warned_no_bytecode:
             warned_no_bytecode = True
             notes.append(
-                "  Aviso: scripts exportados como texto Lua plano (lupa no disponible: "
-                f"{lua_bytecode_unavailable_reason()}); ver README seccion \"Play\" para "
-                "compilar lupa contra el Lua 5.4.6 vendorizado y habilitar bytecode."
+                "  Aviso: scripts exportados como texto Lua plano "
+                f"({lua_bytecode_unavailable_reason()}); ver README seccion \"Installing lupa\" "
+                "para compilar lupa contra el Lua 5.4.6 vendorizado y habilitar bytecode."
             )
         sidecar.append((rel, payload))
         nbytes = len(payload) if isinstance(payload, bytes) else len(payload.encode("utf-8"))
@@ -1028,4 +1028,125 @@ def write_turtlecart(
         main_lua_body=lua_body,
         palette_path=palette_path,
         write_lua_file=True,
+    )
+
+class ProjectExportError(ValueError):
+    """Proyecto no exportable. `key`/`params` = mensaje de strings.csv (la GUI lo traduce)."""
+
+    def __init__(self, key: str, message: str, **params: Any) -> None:
+        super().__init__(message)
+        self.key = key
+        self.params = params
+
+
+@dataclass(frozen=True)
+class ProjectExportResult:
+    package: CartPackageWriteResult
+    initial_scene: str
+    lua_export_notes: tuple[str, ...]
+    # Problemas que encontro verify_package_dir (vacia = OK; tambien vacia si verify=False).
+    verify_errors: tuple[str, ...]
+
+    def log_lines(self) -> list[str]:
+        """Resumen de texto del export (mismo contenido que muestra la pestana Exportar)."""
+        lines = [format_cart_package_log(self.package, initial_scene=self.initial_scene)]
+        if self.lua_export_notes:
+            lines.append("Avisos de scripts Lua:")
+            lines.extend(self.lua_export_notes)
+        if self.verify_errors:
+            lines.append(f"Verificacion: {len(self.verify_errors)} problema(s):")
+            lines.extend(f"  - {e}" for e in self.verify_errors)
+        else:
+            lines.append("Verificacion: OK (referencias y sidecars coherentes).")
+        return lines
+
+
+def export_project_package(
+    project_root: Path | str,
+    output: Path | str | None = None,
+    *,
+    initial_scene: str | None = None,
+    global_vars: Sequence[dict[str, Any]] | None = None,
+    clean: bool = True,
+    verify: bool = True,
+) -> ProjectExportResult:
+    """
+    Proyecto TurtleStudio -> paquete SD listo para copiar (main.turtlecart + sidecars), sin GUI.
+    Es el pipeline completo de la pestana Exportar; tambien lo usan el CLI (`project export`) y
+    el player de PC.
+
+    - `output`: carpeta del paquete; por defecto `<proyecto>/build`.
+    - `initial_scene`: escena de arranque; por defecto `active_scene` del manifest, o la primera.
+    - `global_vars`: variables globales a inyectar en el ENTRY; por defecto las del manifest.
+    - `clean`: borra la carpeta de salida antes de escribir (evita restos de exports viejos).
+
+    Lanza ProjectExportError si el proyecto no se puede exportar, ValueError/OSError si falla
+    la escritura.
+    """
+    from turtlestudio.palette_policy import TRANSPARENT_PALETTE_INDEX
+    from turtlestudio.project import manifest_path
+    from turtlestudio.verify_package import verify_package_dir
+
+    root = Path(project_root).expanduser().resolve()
+    mp = manifest_path(root)
+    try:
+        data = json.loads(mp.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        data = None
+    if not isinstance(data, dict) or not data:
+        raise ProjectExportError("build.no_project_msg", f"No es un proyecto TurtleStudio: {root}")
+
+    entry_rel = str(data.get("entry", "scripts/global.lua")).strip() or "scripts/global.lua"
+    entry_path = root / entry_rel
+    if not entry_path.is_file():
+        raise ProjectExportError(
+            "build.entry_missing_msg", f"No se encontro el script ENTRY: {entry_path}", path=entry_path
+        )
+    if global_vars is None:
+        raw_vars = data.get("global_vars", [])
+        global_vars = [v for v in raw_vars if isinstance(v, dict)] if isinstance(raw_vars, list) else []
+    entry_body = inject_globals_into_lua(entry_path.read_text(encoding="utf-8"), global_vars)
+
+    scenes = data.get("scenes") if isinstance(data.get("scenes"), list) else []
+    scene_ids = [str(s.get("id", "")).strip() for s in scenes if isinstance(s, dict) and s.get("id")]
+    if not scene_ids:
+        raise ProjectExportError("build.no_scenes_msg", "El proyecto no tiene escenas.")
+    chosen = (initial_scene or "").strip()
+    if not chosen:
+        active = str(data.get("active_scene", "")).strip()
+        chosen = active if active in scene_ids else scene_ids[0]
+    elif chosen not in scene_ids:
+        raise ProjectExportError(
+            "build.unknown_scene_msg", f"La escena {chosen!r} no existe en el proyecto.", scene=chosen
+        )
+
+    pal_rel = data.get("default_palette")
+    pal_path = (root / pal_rel).resolve() if isinstance(pal_rel, str) and pal_rel else None
+
+    out = Path(output).expanduser() if output is not None else root / DEFAULT_PACKAGE_DIR_NAME
+    if clean:
+        clean_export_package_dir(out, project_root=root)
+
+    pkg = collect_studio_bundle_files(
+        root,
+        scenes=scenes,
+        active_scene=chosen,
+        transparent_index=TRANSPARENT_PALETTE_INDEX,
+        entry_relpath=entry_rel,
+    )
+    result = write_cart_package(
+        out,
+        entry_relpath=entry_rel,
+        main_lua_body=entry_body,
+        palette_path=pal_path,
+        embedded_files=pkg.embedded,
+        sidecar_files=pkg.sidecar,
+        initial_scene=chosen,
+    )
+    errors = verify_package_dir(result.package_dir) if verify else []
+    return ProjectExportResult(
+        package=result,
+        initial_scene=chosen,
+        lua_export_notes=tuple(pkg.lua_export_notes),
+        verify_errors=tuple(errors),
     )

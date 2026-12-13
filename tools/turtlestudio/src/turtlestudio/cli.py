@@ -31,6 +31,23 @@ def _cmd_project_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_project_export(args: argparse.Namespace) -> int:
+    from turtlestudio.build import export_project_package
+
+    try:
+        result = export_project_package(
+            args.path,
+            args.output,
+            initial_scene=args.scene,
+            clean=not args.no_clean,
+        )
+    except (ValueError, OSError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    print("\n".join(result.log_lines()))
+    return 1 if result.verify_errors else 0
+
+
 def _cmd_build(args: argparse.Namespace) -> int:
     out = Path(args.output)
     lua = Path(args.lua)
@@ -150,6 +167,31 @@ def main() -> None:
         help="Placa objetivo (por defecto: esp32s3_n16r8)",
     )
     p_init.set_defaults(func=_cmd_project_init)
+
+    p_export = proj_sub.add_parser(
+        "export",
+        help="Exportar el proyecto a un paquete SD (main.turtlecart + sidecars), como la pestana Exportar",
+    )
+    p_export.add_argument("path", type=Path, help="Carpeta del proyecto")
+    p_export.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        default=None,
+        help="Carpeta del paquete (por defecto: <proyecto>/build)",
+    )
+    p_export.add_argument(
+        "--scene",
+        type=str,
+        default=None,
+        help="Escena inicial (por defecto: active_scene del manifest, o la primera)",
+    )
+    p_export.add_argument(
+        "--no-clean",
+        action="store_true",
+        help="No borrar la carpeta de salida antes de exportar",
+    )
+    p_export.set_defaults(func=_cmd_project_export)
 
     args = parser.parse_args()
     if args.command is None:

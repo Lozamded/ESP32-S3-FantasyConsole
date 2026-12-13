@@ -310,9 +310,32 @@ build.export_error_title,Exportar cartucho,Export cartridge
 build.no_project_msg,Abre un proyecto primero.,Open a project first.
 build.entry_missing_msg,No se encontro el script ENTRY: {path},ENTRY script not found: {path}
 build.no_scenes_msg,El proyecto no tiene escenas.,The project has no scenes.
+build.unknown_scene_msg,La escena {scene} no existe en el proyecto.,Scene {scene} does not exist in the project.
 build.lua_notes_header,Avisos de scripts Lua:,Lua script notes:
 build.verify_failed_header,Verificacion: {n} problema(s):,Verification: {n} problem(s):
 build.verify_ok,Verificacion: OK (referencias y sidecars coherentes).,Verification: OK (refs and sidecars consistent).
+play.scene_label,Escena inicial:,Start scene:
+play.play_button,Jugar,Play
+play.play_tip,"Exporta el proyecto guardado y lo corre en una ventana aparte. Si ya está corriendo, lo reinicia con los últimos cambios guardados.","Exports the saved project and runs it in a separate window. If it is already running, restarts it with the latest saved changes."
+play.stop_button,Detener,Stop
+play.build_player_button,Compilar player,Build player
+play.build_player_tip,"Compila firmware/TurtlePlayerPC (el firmware de la consola para PC). Requiere CMake, un compilador C++ y SDL2.","Builds firmware/TurtlePlayerPC (the console firmware for PC). Requires CMake, a C++ compiler and SDL2."
+play.console,Consola,Console
+play.log_placeholder,"Salida del juego: print() de Lua, errores y log del firmware…","Game output: Lua print(), errors and firmware log…"
+play.keymap_legend,El juego se abre en su propia ventana. Flechas: mover · Z/X/C/V: A/B/C/D · Enter: START · Retroceso: BACK · A/S: L/R · F11: pantalla completa · Esc: cerrar. También funciona con mando.,The game opens in its own window. Arrows: move · Z/X/C/V: A/B/C/D · Enter: START · Backspace: BACK · A/S: L/R · F11: fullscreen · Esc: close. Gamepads work too.
+play.player_missing,"Falta turtleplayer: pulsa «Compilar player» (requiere CMake, un compilador C++ y SDL2).","turtleplayer not found: click “Build player” (requires CMake, a C++ compiler and SDL2)."
+play.player_missing_no_source,Falta turtleplayer: instálalo en el PATH o indica su ruta en la variable de entorno {env}.,turtleplayer not found: put it on PATH or set its path in the {env} environment variable.
+play.building,Compilando turtleplayer…,Building turtleplayer…
+play.build_ok,turtleplayer compilado. Ya puedes jugar.,turtleplayer built. Ready to play.
+play.build_failed,Falló la compilación de turtleplayer (ver la salida arriba).,Building turtleplayer failed (see the output above).
+play.build_unavailable,No se puede compilar: falta cmake en el PATH o las fuentes de firmware/TurtlePlayerPC.,Cannot build: cmake is not on PATH or the firmware/TurtlePlayerPC sources are missing.
+play.exporting,Exportando el proyecto guardado (escena inicial: {scene})…,Exporting the saved project (start scene: {scene})…
+play.export_failed,Error al exportar: {error},Export failed: {error}
+play.started,$ {cmd},$ {cmd}
+play.exited,El juego terminó (código {code}).,The game exited (code {code}).
+play.crashed,El juego se cerró inesperadamente.,The game crashed.
+play.stopped,Juego detenido.,Game stopped.
+play.start_failed,No se pudo iniciar: {error},Could not start: {error}
 build.global_vars_group,Variables globales del cartucho,Cartridge global variables
 build.gv_col_name,Nombre,Name
 build.gv_col_type,Tipo,Type
@@ -324,6 +347,7 @@ build.gv_delete_tooltip,Eliminar variable,Delete variable
 build.open_folder,Abrir carpeta,Open folder
 mainwindow.menu_export,&Exportar cartucho…,&Export cartridge…
 mainwindow.tab_scene,Escena,Scene
+mainwindow.tab_play,Jugar,Play
 mainwindow.tab_sprites,Sprites,Sprites
 mainwindow.tab_tiles,Tiles,Tiles
 mainwindow.tab_backgrounds,Fondos,Backgrounds
@@ -565,6 +589,8 @@ mainwindow.tb_redo,Rehacer,Redo
 mainwindow.tb_redo_tip,Rehacer (Ctrl+Shift+Z / Ctrl+Y),Redo (Ctrl+Shift+Z / Ctrl+Y)
 mainwindow.tb_assets,Assets,Assets
 mainwindow.tb_assets_tip,Mostrar u ocultar el árbol de assets,Show or hide the asset tree
+mainwindow.tb_play,▶ Jugar,▶ Play
+mainwindow.tb_play_tip,Exportar lo guardado y correr el juego en turtleplayer (F5),Export the saved project and run it in turtleplayer (F5)
 mainwindow.tb_export,Exportar,Export
 mainwindow.tb_export_tip,Exportar el cartucho para la SD,Export the cartridge for the SD card
 mainwindow.no_project,Sin proyecto,No project

@@ -26,16 +26,12 @@ from PyQt6.QtWidgets import (
 
 from turtlestudio.build import (
     DEFAULT_PACKAGE_DIR_NAME,
-    clean_export_package_dir,
-    collect_studio_bundle_files,
+    ProjectExportError,
+    export_project_package,
     format_cart_package_log,
-    inject_globals_into_lua,
-    write_cart_package,
 )
 from turtlestudio.i18n import tr
-from turtlestudio.palette_policy import TRANSPARENT_PALETTE_INDEX
 from turtlestudio.project import manifest_path
-from turtlestudio.verify_package import verify_package_dir
 from turtlestudio.engine_ui import InspectorPage, bar_frame, engine_splitter, inspector_panel, side_panel
 from turtlestudio.theme import compact
 
@@ -359,73 +355,31 @@ class BuildDialogWidget(QWidget):
 
     def _action_export(self) -> None:
         self.log.clear()
-        if not manifest_path(self.project_root).is_file():
-            QMessageBox.warning(self, tr("build.export_error_title"), tr("build.no_project_msg"))
-            return
-        data = self._read_manifest()
-        if not data:
-            QMessageBox.warning(self, tr("build.export_error_title"), tr("build.no_project_msg"))
-            return
-
-        entry_rel = str(data.get("entry", "scripts/global.lua")).strip() or "scripts/global.lua"
-        entry_path = self.project_root / entry_rel
-        if not entry_path.is_file():
-            QMessageBox.warning(
-                self, tr("build.export_error_title"), tr("build.entry_missing_msg", path=entry_path)
-            )
-            return
-        entry_body = entry_path.read_text(encoding="utf-8")
-
-        global_vars = self._collect_global_vars()
-        entry_body = inject_globals_into_lua(entry_body, global_vars)
-
-        scenes = data.get("scenes") if isinstance(data.get("scenes"), list) else []
-        chosen_scene = self.combo_scene.currentText().strip() or str(data.get("active_scene", "")).strip()
-        if not chosen_scene:
-            QMessageBox.warning(self, tr("build.export_error_title"), tr("build.no_scenes_msg"))
-            return
-
-        pal_rel = data.get("default_palette")
-        pal_path = (self.project_root / pal_rel).resolve() if isinstance(pal_rel, str) and pal_rel else None
-
         output_text = self.edit_output.text().strip() or str(self.project_root / DEFAULT_PACKAGE_DIR_NAME)
-        output = Path(output_text)
-
         try:
-            if self.chk_clean.isChecked():
-                clean_export_package_dir(output, project_root=self.project_root)
-
-            pkg = collect_studio_bundle_files(
+            result = export_project_package(
                 self.project_root,
-                scenes=scenes,
-                active_scene=chosen_scene,
-                transparent_index=TRANSPARENT_PALETTE_INDEX,
-                entry_relpath=entry_rel,
+                Path(output_text),
+                initial_scene=self.combo_scene.currentText().strip() or None,
+                global_vars=self._collect_global_vars(),
+                clean=self.chk_clean.isChecked(),
             )
-            result = write_cart_package(
-                output,
-                entry_relpath=entry_rel,
-                main_lua_body=entry_body,
-                palette_path=pal_path,
-                embedded_files=pkg.embedded,
-                sidecar_files=pkg.sidecar,
-                initial_scene=chosen_scene,
-            )
+        except ProjectExportError as e:
+            QMessageBox.warning(self, tr("build.export_error_title"), tr(e.key, **e.params))
+            return
         except (ValueError, OSError) as e:
             QMessageBox.warning(self, tr("build.export_error_title"), str(e))
             self._append_log(f"ERROR: {e}")
             return
 
-        self._append_log(format_cart_package_log(result, initial_scene=chosen_scene))
-        if pkg.lua_export_notes:
+        self._append_log(format_cart_package_log(result.package, initial_scene=result.initial_scene))
+        if result.lua_export_notes:
             self._append_log(tr("build.lua_notes_header"))
-            for note in pkg.lua_export_notes:
+            for note in result.lua_export_notes:
                 self._append_log(note)
-
-        errors = verify_package_dir(result.package_dir)
-        if errors:
-            self._append_log(tr("build.verify_failed_header", n=len(errors)))
-            for e in errors:
+        if result.verify_errors:
+            self._append_log(tr("build.verify_failed_header", n=len(result.verify_errors)))
+            for e in result.verify_errors:
                 self._append_log(f"  - {e}")
         else:
             self._append_log(tr("build.verify_ok"))

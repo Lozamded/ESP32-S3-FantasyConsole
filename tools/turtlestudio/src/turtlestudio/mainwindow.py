@@ -33,6 +33,7 @@ from turtlestudio.gui_layer_editor import GuiLayerEditorWidget
 from turtlestudio.i18n import tr
 from turtlestudio.new_project_dialog import NewProjectDialog
 from turtlestudio.object_editor import ObjectEditorWidget
+from turtlestudio.play_widget import PlayWidget
 from turtlestudio.scene_editor import SceneEditorWidget
 from turtlestudio.sprite_editor import SpriteEditorWidget
 from turtlestudio.tileset_editor import TilesetEditorWidget
@@ -182,6 +183,10 @@ class MainWindow(QMainWindow):
         self.act_assets.setCheckable(True)
         self.act_assets.toggled.connect(self._on_toggle_project_tree)
         bar.addSeparator()
+        self.act_play = action("play", self._action_play, QKeySequence("F5"))
+        play_btn = bar.widgetForAction(self.act_play)
+        if play_btn is not None:
+            play_btn.setObjectName("PlayButton")
         self.act_export = action("export", self._action_show_export)
 
         spacer = QWidget()
@@ -198,7 +203,7 @@ class MainWindow(QMainWindow):
 
     def _update_project_actions(self) -> None:
         has_project = self.project is not None
-        for a in (self.act_save, self.act_undo, self.act_redo, self.act_assets, self.act_export):
+        for a in (self.act_save, self.act_undo, self.act_redo, self.act_assets, self.act_play, self.act_export):
             a.setEnabled(has_project)
         if self.project is None:
             self.lbl_project_name.setText(tr("mainwindow.no_project"))
@@ -219,6 +224,11 @@ class MainWindow(QMainWindow):
             if callable(fn):
                 fn()
                 return
+
+    def _action_play(self) -> None:
+        """F5 / Play: show the console and (re)start the game with what is saved on disk."""
+        self.workspace_tabs.select(TabKind.PLAY_MODE)
+        self.play_widget.start()
 
     # -- ui ---------------------------------------------------------
 
@@ -264,6 +274,9 @@ class MainWindow(QMainWindow):
         self.scene_editor.maximize_toggled.connect(self._on_scene_maximize_toggled)
         self.center_stack.addWidget(self.scene_editor)
 
+        self.play_widget = PlayWidget(Path("."))
+        self.center_stack.addWidget(self.play_widget)
+
         self.tileset_editor = TilesetEditorWidget(Path("."))
         self.center_stack.addWidget(self.tileset_editor)
 
@@ -292,6 +305,7 @@ class MainWindow(QMainWindow):
 
         self._tab_widgets: dict[TabKind, QWidget] = {
             TabKind.SCENE_EDITOR: self.scene_editor,
+            TabKind.PLAY_MODE: self.play_widget,
             TabKind.SPRITE_EDITOR: self.sprite_editor,
             TabKind.TILESET_EDITOR: self.tileset_editor,
             TabKind.BACKGROUND_EDITOR: self.background_editor,
@@ -438,6 +452,10 @@ class MainWindow(QMainWindow):
                 self.translation_editor.refresh()
             elif ref.kind == TabKind.DIALOGUE_EDITOR:
                 self.dialogue_editor.reload_translations()
+        if ref.kind == TabKind.PLAY_MODE and self.project is not None:
+            # Scenes may have been added/renamed in other tabs. The game keeps running
+            # when leaving this tab (it has its own window), so editing while playing works.
+            self.play_widget.refresh()
         if ref.kind == TabKind.SCENE_EDITOR and self.project is not None:
             # Cheap catalog-only refresh (not a full self.scene_editor.refresh())
             # so objects created/removed in the Object Editor tab show up in the
@@ -478,6 +496,7 @@ class MainWindow(QMainWindow):
         self.palette_editor.set_project_root(root)
         self.sprite_editor.set_project_root(root)
         self.scene_editor.set_project_root(root)
+        self.play_widget.set_project_root(root)
         self.tileset_editor.set_project_root(root)
         self.background_editor.set_project_root(root)
         self.object_editor.set_project_root(root)

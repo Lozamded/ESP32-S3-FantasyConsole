@@ -38,7 +38,7 @@ _unavailable_reason: str | None = None
 
 # lua_Integer/lua_Number de 32 bits en el firmware real (LUA_32BITS, ver
 # firmware/libraries/lua54/src/luaconf.h: activo solo bajo ARDUINO/ESP_PLATFORM). Si
-# liblua54.a se compilo sin -DESP_PLATFORM (ver README, seccion "Play", paso 1) el host
+# liblua54.a se compilo sin -DESP_PLATFORM (ver README, seccion "Installing lupa", paso 1) el host
 # queda con Lua de 64 bits y el bytecode que produce NO pasa el checkHeader del firmware
 # (lundump.c) -- el script simplemente no carga ahi (load_script_update_ref falla, sin
 # _update nunca se llama, ej. un personaje que no se mueve). math.maxinteger es la forma
@@ -73,7 +73,7 @@ def _ensure_compiler_lua() -> None:
             f"lupa esta compilado con Lua de 64 bits (math.maxinteger={maxint}); el "
             "firmware usa LUA_32BITS (ver firmware/libraries/lua54/src/luaconf.h) y el "
             "bytecode no seria compatible -- recompila liblua54.a con -DESP_PLATFORM "
-            '(ver README, seccion "Play", paso 1)'
+            '(ver README, seccion "Installing lupa", paso 1)'
         )
         return
     _compiler_lua = lua

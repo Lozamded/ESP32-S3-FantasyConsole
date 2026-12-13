@@ -72,6 +72,7 @@ PYTHONPATH=src python3 -m turtlestudio build src/game.lua --entry main.lua -o ca
 
 ```bash
 PYTHONPATH=src python3 -m turtlestudio project init path/to/project [--name X] [--force]
+PYTHONPATH=src python3 -m turtlestudio project export path/to/project [-o build_dir] [--scene ID] [--no-clean]   # SD package, same as the Export tab
 ```
 
 ### Help
@@ -82,9 +83,17 @@ PYTHONPATH=src python3 -m turtlestudio --help
 
 ---
 
+## Play tab
+
+**▶ Play** (toolbar, or F5) exports the **saved** project to a temporary folder and runs it in `turtleplayer`, the console firmware itself compiled for PC (`firmware/TurtlePlayerPC/`). The game opens in its own window; the Play tab shows Lua `print()` output, errors and the firmware log. Pressing Play again restarts the game with the latest saved changes. You can keep editing in other tabs while it runs.
+
+The first time, click **Build player** in the Play tab: it compiles the player with CMake (needs CMake, a C++17 compiler and the SDL2 development package). To use a `turtleplayer` built elsewhere, put it on `PATH` or set `TURTLESTUDIO_PLAYER=/path/to/turtleplayer`.
+
+---
+
 ## Lua bytecode export (optional)
 
-The in-editor emulator (Play tab) has been removed and is pending a reimplementation. `lupa` is still used by `build` to export actor scripts as Lua 5.4 bytecode; without it, scripts are exported as plain text.
+`lupa` is used by the export to write actor scripts as Lua 5.4 bytecode; without it, scripts are exported as plain text. It is **not** needed for the Play tab (see "Play tab" below).
 
 ### Installing lupa (Lua 5.4.6, 32-bit, matching the firmware)
 

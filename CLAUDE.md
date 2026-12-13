@@ -31,6 +31,7 @@ cd tools/turtlestudio
 PYTHONPATH=src python3 -m turtlestudio --help
 PYTHONPATH=src python3 -m turtlestudio build path/to/main.lua -o out.turtlecart [--palette pal.txt] [--entry name.lua]
 PYTHONPATH=src python3 -m turtlestudio project init path/to/project [--name X] [--force]
+PYTHONPATH=src python3 -m turtlestudio project export path/to/project [-o build_dir] [--scene ID] [--no-clean]   # SD package, same as the Export tab
 ```
 
 ### Tests / verification (no pytest — plain unittest / script-style, run directly)
@@ -50,7 +51,7 @@ No CLI build — flash `firmware/TurtleReader/TurtleReader.ino` (with the other 
 
 ### PC player (`firmware/TurtlePlayerPC/`)
 
-Desktop build of the **same** `TurtleReader` sources (not a reimplementation) via real Arduino/SD/heap shims in `shim/` + an SDL2 frontend; the exported package folder acts as the SD card. Basis for PC export and TurtleStudio's Play mode (the old Python Play mode was removed). Firmware code must keep compiling here: anything ESP32-only goes behind `#if defined(ESP32) || defined(ESP_PLATFORM)` or into the shims.
+Desktop build of the **same** `TurtleReader` sources (not a reimplementation) via real Arduino/SD/heap shims in `shim/` + an SDL2 frontend; the exported package folder acts as the SD card. TurtleStudio's Play tab (`play_widget.py` + `player.py`) exports to a temp dir and runs it; it is also the basis for PC export. Firmware code must keep compiling here: anything ESP32-only goes behind `#if defined(ESP32) || defined(ESP_PLATFORM)` or into the shims.
 ```bash
 cd firmware/TurtlePlayerPC && cmake -S . -B build && cmake --build build -j
 ./build/turtleplayer path/to/exported/package   # SDL_VIDEODRIVER=dummy + --hold/--exit-after/--screenshot for headless tests
