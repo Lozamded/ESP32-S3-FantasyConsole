@@ -115,9 +115,6 @@ QToolBar#MainToolbar QToolButton:hover {{ background: {surface_alt}; border-colo
 QToolBar#MainToolbar QToolButton:pressed {{ background: {surface_raised}; }}
 QToolBar#MainToolbar QToolButton:checked {{ background: {primary_soft}; border-color: {primary}; color: {primary_strong}; }}
 QToolBar#MainToolbar QToolButton:disabled {{ color: {fg_disabled}; }}
-QToolBar#MainToolbar QToolButton#PlayButton {{ background: {primary}; color: {on_primary}; font-weight: bold; padding: 4px 14px; }}
-QToolBar#MainToolbar QToolButton#PlayButton:hover {{ background: {primary_strong}; }}
-QToolBar#MainToolbar QToolButton#PlayButton:disabled {{ background: {surface_alt}; color: {fg_disabled}; }}
 QLabel#ProjectName {{ font-weight: bold; padding: 0 6px; }}
 QLabel#BoardChip {{ background: {primary_soft}; color: {primary_strong}; border: 1px solid {primary}; border-radius: 9px; padding: 1px 9px; font-size: 11px; }}
 

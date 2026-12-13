@@ -331,21 +331,9 @@ mainwindow.tab_objects,Objetos,Objects
 mainwindow.tab_fonts,Fuentes,Fonts
 mainwindow.tab_palette,Paleta,Palette
 mainwindow.tab_export,Exportar,Export
-mainwindow.tab_play,Jugar,Play
 mainwindow.target_board_label,Placa:,Board:
 mainwindow.target_board_s3,ESP32-S3 (N16R8),ESP32-S3 (N16R8)
 mainwindow.target_board_p4,ESP32-P4,ESP32-P4
-play.scene_label,Escena:,Scene:
-play.play_button,Reproducir,Play
-play.pause_button,Pausar,Pause
-play.stop_button,Detener,Stop
-play.keymap_legend,Flechas: mover · Z: A · X: B · C: C · V: D,Arrows: move · Z: A · X: B · C: C · V: D
-play.log_placeholder,Salida de print() y errores de Lua…,print() output and Lua errors…
-play.lupa_unavailable,"lupa (Lua 5.4) no disponible -- ver README.md seccion Play para compilarlo. ({error})","lupa (Lua 5.4) not available -- see README.md's Play section to build it. ({error})"
-play.read_error_title,Error leyendo el manifest,Error reading manifest
-play.read_error_msg,"No se pudo leer {manifest}: {e}","Could not read {manifest}: {e}"
-play.start_error_title,Error al iniciar Play,Error starting Play
-play.runtime_error_title,Error de ejecucion en Play,Play runtime error
 mainwindow.tab_guilayers,Capas GUI,GUI Layers
 mainwindow.section_guilayers,Capas GUI,GUI Layers
 guilayer.section_layer_props,Propiedades de capa,Layer properties
@@ -577,8 +565,6 @@ mainwindow.tb_redo,Rehacer,Redo
 mainwindow.tb_redo_tip,Rehacer (Ctrl+Shift+Z / Ctrl+Y),Redo (Ctrl+Shift+Z / Ctrl+Y)
 mainwindow.tb_assets,Assets,Assets
 mainwindow.tb_assets_tip,Mostrar u ocultar el árbol de assets,Show or hide the asset tree
-mainwindow.tb_play,▶ Jugar,▶ Play
-mainwindow.tb_play_tip,Probar el juego en la pestaña Jugar (F5),Run the game in the Play tab (F5)
 mainwindow.tb_export,Exportar,Export
 mainwindow.tb_export_tip,Exportar el cartucho para la SD,Export the cartridge for the SD card
 mainwindow.no_project,Sin proyecto,No project
@@ -612,7 +598,5 @@ tileset.hier_title,Tilesets ({n}),Tilesets ({n})
 tileset.inspector_title,Tileset,Tileset
 palette.hier_title,Paletas ({n}),Palettes ({n})
 dialogue.inspector_line,Línea seleccionada,Selected line
-play.game_view,Vista del juego,Game view
-play.console,Consola,Console
 build.output_title,Salida de la exportación,Build output
 build.cartridge_title,Cartucho,Cartridge

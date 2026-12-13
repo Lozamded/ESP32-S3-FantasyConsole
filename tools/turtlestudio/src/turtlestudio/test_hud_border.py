@@ -107,47 +107,6 @@ class SceneCameraRoundtripTests(unittest.TestCase):
         self.assertEqual(flat["camera_hud_border_right"], 4)
 
 
-def _has_pyqt6() -> bool:
-    try:
-        import PyQt6  # noqa: F401
-
-        return True
-    except Exception:
-        return False
-
-
-@unittest.skipUnless(_has_pyqt6(), "requires PyQt6 (scene_editor pulls it via play_runtime)")
-class PlayRuntimePlayfieldTests(unittest.TestCase):
-    """Verifica que PlaySession.begin() derive playfield_w/h del hud_border."""
-
-    def test_begin_reduces_playfield_for_hud_top(self) -> None:
-        from pathlib import Path
-
-        from turtlestudio.play_runtime import PlaySession
-
-        sess = PlaySession(Path("."))
-        row = {
-            "id": "s0",
-            "world_steps_x": 1,
-            "world_steps_y": 1,
-            "objects": [],
-            "camera": {
-                "mode": "fixed",
-                "hud_border": {"top": 16, "bottom": 0, "left": 0, "right": 0},
-            },
-        }
-        sess.begin(row, tile_px=16, project_target_fps=30, project_anim_fps=8)
-        self.assertEqual(sess.playfield_w, VIEWPORT_PIXEL_W)
-        self.assertEqual(sess.playfield_h, VIEWPORT_PIXEL_H - 16)
-        self.assertEqual(sess.playfield_oy, 16)
-        # spec/hud-border-v0.md: mundo efectivo = playfield × ws. Con ws=1 y hud_top=16,
-        # queda 164×108 = playfield, sin scrolling: la escena renderiza fija con el piso
-        # (scene y=0) anclado al borde inferior del playfield.
-        self.assertEqual(sess.fw, VIEWPORT_PIXEL_W)
-        self.assertEqual(sess.fh, VIEWPORT_PIXEL_H - 16)
-        self.assertFalse(sess._scrolling())
-
-
 class HudBorderBgColorTests(unittest.TestCase):
     """spec/hud-border-v0.md "bg_color_index": pintar la region HUD una vez al comenzar."""
 

@@ -1,12 +1,9 @@
 """Compila scripts Lua a bytecode precompilado Lua 5.4, via lupa compilado contra el
 Lua 5.4.6 vendorizado en firmware/libraries/lua54 (ver tools/turtlestudio/README.md,
-seccion "Play" -- el mismo build de lupa habilita esto y el tab de Play; el wheel de PyPI
-trae Lua 5.5 y NO sirve para esto, ver play_lua_bridge.py).
+seccion "Installing lupa"; el wheel de PyPI trae Lua 5.5 y NO sirve para esto).
 
-Segundo modulo (junto con play_lua_bridge.py) que importa lupa. build.py comprueba
-lua_bytecode_available() y sigue exportando scripts/*.lua como texto plano si no esta
-disponible, en vez de romper el export -- mismo criterio que play_widget.py con el tab de
-Play cuando lupa falta.
+Unico modulo que importa lupa. build.py comprueba lua_bytecode_available() y sigue
+exportando scripts/*.lua como texto plano si no esta disponible, en vez de romper el export.
 
 turtle_actor_lua.cpp (firmware/TurtleReader) carga scripts/<stem>.lua via luaL_loadbuffer,
 que acepta texto Lua o un chunk binario precompilado indistintamente (autodetectado por la
@@ -29,9 +26,9 @@ class LuaCompileError(Exception):
     """Error de sintaxis Lua al compilar un script a bytecode (mensaje propio de load())."""
 
 
-# Runtime propio y separado del de play_lua_bridge.py, en modo bytes crudos
+# Runtime propio en modo bytes crudos
 # (encoding=None): string.dump() devuelve binario arbitrario (firma \x1bLua + opcodes),
-# NO texto UTF-8 -- un runtime con encoding="utf-8" (como el de ActorLuaBridge, pensado
+# NO texto UTF-8 -- un runtime con encoding="utf-8" (pensado
 # para EJECUTAR scripts de verdad con strings de texto) intentaria decodificar ese binario
 # como UTF-8 y romperia. Se construye una sola vez y se reutiliza entre compilaciones.
 _compiler_lua = None

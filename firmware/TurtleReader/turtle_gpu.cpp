@@ -1120,6 +1120,10 @@ const uint8_t* turtle_gpu_fb_data(void) {
   return s_fb;
 }
 
+const uint16_t* turtle_gpu_palette_data(void) {
+  return s_palette;
+}
+
 bool turtle_gpu_fb_rect_touched(int x, int y, int w, int h) {
   if (s_force_full_flip) {
     return true;

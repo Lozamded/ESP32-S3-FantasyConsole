@@ -48,6 +48,14 @@ To run a single test case from the unittest file: `PYTHONPATH=src python3 -m uni
 
 No CLI build — flash `firmware/TurtleReader/TurtleReader.ino` (with the other `.cpp`/`.h` files alongside it) via Arduino IDE onto an ESP32-S3. The `Lua54` Arduino library must be installed first by copying `firmware/libraries/lua54` into the Arduino libraries folder. Enable PSRAM (`OPI PSRAM` / `Enabled`) for large cartridges with embedded indexed-pixel backgrounds, or the board can crash on load. Serial monitor runs at `115200`.
 
+### PC player (`firmware/TurtlePlayerPC/`)
+
+Desktop build of the **same** `TurtleReader` sources (not a reimplementation) via real Arduino/SD/heap shims in `shim/` + an SDL2 frontend; the exported package folder acts as the SD card. Basis for PC export and TurtleStudio's Play mode (the old Python Play mode was removed). Firmware code must keep compiling here: anything ESP32-only goes behind `#if defined(ESP32) || defined(ESP_PLATFORM)` or into the shims.
+```bash
+cd firmware/TurtlePlayerPC && cmake -S . -B build && cmake --build build -j
+./build/turtleplayer path/to/exported/package   # SDL_VIDEODRIVER=dummy + --hold/--exit-after/--screenshot for headless tests
+```
+
 ## Architecture
 
 ### Cartridge format (`.turtlecart`, spec: `spec/turtlecart-v0.md`)

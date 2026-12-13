@@ -1,5 +1,5 @@
 """Pruebas de enlaces entre instancias de escena (spec/scene-object-links-v0.md): modelo,
-bindings de Play (sin lupa: se llaman los metodos del puente directamente) y smoke del editor
+y smoke del editor
 de escena sobre una COPIA temporal de demo_platformer.
 
     PYTHONPATH=src python3 src/turtlestudio/test_scene_links.py
@@ -11,7 +11,6 @@ import json
 import os
 import shutil
 import tempfile
-import types
 import unittest
 import warnings
 from pathlib import Path
@@ -52,59 +51,6 @@ class LinkModelTests(unittest.TestCase):
         self.assertEqual(problems, {("balloon", "me", "self"), ("balloon", "gone", "missing"), ("far", "t", "too_long")})
         self.assertEqual(rename_link_targets(objs, "robot_1", "robot_one"), 1)
         self.assertEqual(objs[1]["links"]["owner"], "robot_one")
-
-
-class PlayLinkBindingTests(unittest.TestCase):
-    """Los metodos del puente no dependen de lupa; se invocan sobre un stub."""
-
-    def _bridge(self, actors):
-        from turtlestudio.play_lua_bridge import ActorLuaBridge
-
-        stub = types.SimpleNamespace(session=types.SimpleNamespace(actors=actors), current_actor=None)
-        for name in ("_l_find_by_id", "_actor_at_handle", "_resolve_link", "_l_link", "_l_link_id",
-                     "_l_obj_link", "_l_prop"):
-            setattr(stub, name, types.MethodType(getattr(ActorLuaBridge, name), stub))
-        return stub
-
-    def _actor(self, iid, links=None, props=None):
-        from turtlestudio.play_runtime import ActorRuntimeState
-
-        return ActorRuntimeState(id=iid, x=0, y=0, pw=8, ph=8, origin_x=0, origin_y=0, col_x0=0,
-                                 col_y0=0, col_x1=8, col_y1=8, sprite_id="s", frame_count=1,
-                                 links=links or {}, props=props or {})
-
-    def test_link_bindings(self) -> None:
-        robot = self._actor("robot_1")
-        balloon = self._actor("balloon", {"owner": "robot_1", "gone": "nope"}, {"radius": 45, "who": "r1"})
-        b = self._bridge([robot, balloon])
-        b.current_actor = balloon
-        self.assertEqual(b._l_link("owner"), 1)
-        self.assertIsNone(b._l_link("gone"))
-        self.assertIsNone(b._l_link("missing"))
-        self.assertEqual(b._l_link_id("gone"), "nope")
-        self.assertEqual(b._l_obj_link(2, "owner"), 1)
-        self.assertIsNone(b._l_obj_link(1, "owner"))
-        # prop(): el tipo del default decide la lectura, como en turtle_actor_lua.cpp.
-        self.assertEqual(b._l_prop("radius", 10), 45.0)
-        self.assertEqual(b._l_prop("radius", "x"), "45")
-        self.assertEqual(b._l_prop("absent", 7), 7)
-        self.assertEqual(b._l_prop("who", None), "r1")
-        b.current_actor = robot
-        self.assertIsNone(b._l_link("owner"))
-
-    @unittest.skipUnless((_DEMO / "turtlestudio.json").is_file(), "demo_platformer missing")
-    def test_build_actor_states_carries_links(self) -> None:
-        from turtlestudio.play_runtime import build_actor_states
-
-        placements = [
-            {"object": "robot", "id": "robot_1", "x": 10, "y": 10},
-            {"object": "dialogue_ballown", "id": "b1", "x": 10, "y": 30,
-             "props": {"radius": 45}, "links": {"owner": "robot_1"}},
-        ]
-        actors = {a.id: a for a in build_actor_states(_DEMO, placements)}
-        self.assertEqual(actors["b1"].links, {"owner": "robot_1"})
-        self.assertEqual(actors["b1"].props, {"radius": 45})
-        self.assertEqual(actors["robot_1"].links, {})
 
 
 def _has_pyqt6() -> bool:

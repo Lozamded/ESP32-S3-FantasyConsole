@@ -9,9 +9,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# lupa (Lua para Play mode) NO se instala con pip normal: el wheel de PyPI trae
+# lupa (Lua 5.4, para exportar bytecode) NO se instala con pip normal: el wheel de PyPI trae
 # Lua 5.5, hay que compilarlo contra firmware/libraries/lua54 (5.4.6) a mano.
-# Ver README.md, seccion "Play", para el comando exacto.
+# Ver README.md, seccion "Installing lupa", para el comando exacto.
 play = ["lupa"]
 
 [project.scripts]

@@ -128,6 +128,10 @@ bool turtle_gpu_fb_rect_touched(int x, int y, int w, int h);
 /** Framebuffer indexado (164×124, fila 0 arriba), solo lectura. Para tests en host y depuracion. */
 const uint8_t* turtle_gpu_fb_data(void);
 
+/** Paleta activa (32 entradas RGB565), solo lectura. La usa el player de PC (TurtlePlayerPC)
+ *  para convertir el framebuffer indexado a color, igual que el envio al panel. */
+const uint16_t* turtle_gpu_palette_data(void);
+
 /** Origen de camara en espacio escena (esquina inf-izq del viewport). Por defecto (0,0). */
 void turtle_gpu_set_camera(int cam_x, int cam_y);
 void turtle_gpu_get_camera(int* cam_x, int* cam_y);

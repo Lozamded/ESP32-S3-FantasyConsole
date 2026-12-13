@@ -4,6 +4,8 @@
 
 -- Indices de boton (spec/input-v0.md): 0-3 = LEFT/RIGHT/UP/DOWN, 4-7 = A/B/C/D.
 
+local BTN_START = 8  -- cada VM tiene sus propios locales: el de global.lua no se ve aca
+
 local LANGUAGES = {"en", "es"}
 
 local function lang_index()

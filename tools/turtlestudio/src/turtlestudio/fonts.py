@@ -375,9 +375,9 @@ def blit_text_scene(
     cam_y: int = 0,
 ) -> int:
     """Blits `text` onto a scene-space RGBA buffer (origin bottom-left, Y up -- same
-    convention as turtle_font_draw_scene[_tint] in firmware). Shared by play_runtime.py
-    (actor text overlays) and scene_editor.py (static scene text labels) so both preview
-    paths match the firmware pixel-for-pixel. cam_x/cam_y: default (0, 0) preserves the
+    convention as turtle_font_draw_scene[_tint] in firmware). Used by
+    scene_editor.py (static scene text labels) so the preview
+    path matches the firmware pixel-for-pixel. cam_x/cam_y: default (0, 0) preserves the
     "rgba = whole world" case; pass the camera to blit against a viewport-sized buffer."""
     from turtlestudio.palette_policy import is_transparent_palette_index, resolve_palette_color
 

@@ -82,9 +82,9 @@ PYTHONPATH=src python3 -m turtlestudio --help
 
 ---
 
-## Play tab (live playtest, optional)
+## Lua bytecode export (optional)
 
-The **Play** tab in the GUI runs the full project logic — actor/ENTRY Lua scripts, collision, camera — directly in memory, without building or flashing a board. It requires `lupa` compiled against the vendored Lua 5.4.6 sources (see below). If `lupa` is not available the tab is disabled with an explanation; the rest of TurtleStudio still works normally.
+The in-editor emulator (Play tab) has been removed and is pending a reimplementation. `lupa` is still used by `build` to export actor scripts as Lua 5.4 bytecode; without it, scripts are exported as plain text.
 
 ### Installing lupa (Lua 5.4.6, 32-bit, matching the firmware)
 
@@ -125,7 +125,7 @@ print('LUA_32BITS:', rt.eval('math.maxinteger') == 2**31 - 1)
 
 If `LUA_32BITS: False`, `-DESP_PLATFORM` was missing from Step 1 — recompile `liblua54.a`.
 
-When `lupa` is correctly installed, the **Play** tab is enabled, and the CLI `build` command can also export actor scripts as pre-compiled Lua 5.4 bytecode (smaller, not human-readable) instead of plain text. The firmware accepts both transparently via `luaL_loadbuffer`.
+When `lupa` is correctly installed, the CLI `build` command can export actor scripts as pre-compiled Lua 5.4 bytecode (smaller, not human-readable) instead of plain text. The firmware accepts both transparently via `luaL_loadbuffer`.
 
 ---
 

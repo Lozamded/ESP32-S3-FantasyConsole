@@ -33,7 +33,6 @@ from turtlestudio.gui_layer_editor import GuiLayerEditorWidget
 from turtlestudio.i18n import tr
 from turtlestudio.new_project_dialog import NewProjectDialog
 from turtlestudio.object_editor import ObjectEditorWidget
-from turtlestudio.play_widget import PlayWidget
 from turtlestudio.scene_editor import SceneEditorWidget
 from turtlestudio.sprite_editor import SpriteEditorWidget
 from turtlestudio.tileset_editor import TilesetEditorWidget
@@ -183,10 +182,6 @@ class MainWindow(QMainWindow):
         self.act_assets.setCheckable(True)
         self.act_assets.toggled.connect(self._on_toggle_project_tree)
         bar.addSeparator()
-        self.act_play = action("play", self._action_play, QKeySequence("F5"))
-        play_btn = bar.widgetForAction(self.act_play)
-        if play_btn is not None:
-            play_btn.setObjectName("PlayButton")
         self.act_export = action("export", self._action_show_export)
 
         spacer = QWidget()
@@ -203,7 +198,7 @@ class MainWindow(QMainWindow):
 
     def _update_project_actions(self) -> None:
         has_project = self.project is not None
-        for a in (self.act_save, self.act_undo, self.act_redo, self.act_assets, self.act_play, self.act_export):
+        for a in (self.act_save, self.act_undo, self.act_redo, self.act_assets, self.act_export):
             a.setEnabled(has_project)
         if self.project is None:
             self.lbl_project_name.setText(tr("mainwindow.no_project"))
@@ -217,18 +212,13 @@ class MainWindow(QMainWindow):
 
     def _action_save(self) -> None:
         """Ctrl+S / Save: the visible editor's own save (each keeps its Save button;
-        editors without one, like Play or Export, are skipped)."""
+        editors without one, like Export, are skipped)."""
         widget = self.center_stack.currentWidget()
         for name in ("save", "_action_save"):
             fn = getattr(widget, name, None)
             if callable(fn):
                 fn()
                 return
-
-    def _action_play(self) -> None:
-        self.workspace_tabs.select(TabKind.PLAY_MODE)
-        if self.play_widget.play_button.isEnabled():
-            self.play_widget.play_button.click()
 
     # -- ui ---------------------------------------------------------
 
@@ -274,9 +264,6 @@ class MainWindow(QMainWindow):
         self.scene_editor.maximize_toggled.connect(self._on_scene_maximize_toggled)
         self.center_stack.addWidget(self.scene_editor)
 
-        self.play_widget = PlayWidget(Path("."))
-        self.center_stack.addWidget(self.play_widget)
-
         self.tileset_editor = TilesetEditorWidget(Path("."))
         self.center_stack.addWidget(self.tileset_editor)
 
@@ -305,7 +292,6 @@ class MainWindow(QMainWindow):
 
         self._tab_widgets: dict[TabKind, QWidget] = {
             TabKind.SCENE_EDITOR: self.scene_editor,
-            TabKind.PLAY_MODE: self.play_widget,
             TabKind.SPRITE_EDITOR: self.sprite_editor,
             TabKind.TILESET_EDITOR: self.tileset_editor,
             TabKind.BACKGROUND_EDITOR: self.background_editor,
@@ -452,19 +438,11 @@ class MainWindow(QMainWindow):
                 self.translation_editor.refresh()
             elif ref.kind == TabKind.DIALOGUE_EDITOR:
                 self.dialogue_editor.reload_translations()
-        if ref.kind == TabKind.PLAY_MODE:
-            # Play always starts stopped (leaving the tab always stops it, below),
-            # so a fresh re-read of the manifest here can't clobber a running
-            # session -- it just picks up scene edits saved from other tabs.
-            if self.project is not None:
-                self.play_widget.refresh()
-        else:
-            self.play_widget.stop_on_tab_away()
-            if ref.kind == TabKind.SCENE_EDITOR and self.project is not None:
-                # Cheap catalog-only refresh (not a full self.scene_editor.refresh())
-                # so objects created/removed in the Object Editor tab show up in the
-                # "add object" combo without discarding unsaved scene edits/undo history.
-                self.scene_editor.refresh_object_catalog()
+        if ref.kind == TabKind.SCENE_EDITOR and self.project is not None:
+            # Cheap catalog-only refresh (not a full self.scene_editor.refresh())
+            # so objects created/removed in the Object Editor tab show up in the
+            # "add object" combo without discarding unsaved scene edits/undo history.
+            self.scene_editor.refresh_object_catalog()
         widget = self._tab_widgets.get(ref.kind)
         if widget is not None:
             self.center_stack.setCurrentWidget(widget)
@@ -500,7 +478,6 @@ class MainWindow(QMainWindow):
         self.palette_editor.set_project_root(root)
         self.sprite_editor.set_project_root(root)
         self.scene_editor.set_project_root(root)
-        self.play_widget.set_project_root(root)
         self.tileset_editor.set_project_root(root)
         self.background_editor.set_project_root(root)
         self.object_editor.set_project_root(root)
