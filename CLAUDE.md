@@ -31,7 +31,7 @@ cd tools/turtlestudio
 PYTHONPATH=src python3 -m turtlestudio --help
 PYTHONPATH=src python3 -m turtlestudio build path/to/main.lua -o out.turtlecart [--palette pal.txt] [--entry name.lua]
 PYTHONPATH=src python3 -m turtlestudio project init path/to/project [--name X] [--force]
-PYTHONPATH=src python3 -m turtlestudio project export path/to/project [-o build_dir] [--scene ID] [--no-clean]   # SD package, same as the Export tab
+PYTHONPATH=src python3 -m turtlestudio project export path/to/project [-o out_dir] [--scene ID] [--no-clean] [--target sd|pc|appimage|windows] [--embed]   # same as the Export tab
 ```
 
 ### Tests / verification (no pytest — plain unittest / script-style, run directly)
@@ -51,7 +51,7 @@ No CLI build — flash `firmware/TurtleReader/TurtleReader.ino` (with the other 
 
 ### PC player (`firmware/TurtlePlayerPC/`)
 
-Desktop build of the **same** `TurtleReader` sources (not a reimplementation) via real Arduino/SD/heap shims in `shim/` + an SDL2 frontend; the exported package folder acts as the SD card. TurtleStudio's Play tab (`play_widget.py` + `player.py`) exports to a temp dir and runs it; it is also the basis for PC export. Firmware code must keep compiling here: anything ESP32-only goes behind `#if defined(ESP32) || defined(ESP_PLATFORM)` or into the shims.
+Desktop build of the **same** `TurtleReader` sources (not a reimplementation) via real Arduino/SD/heap shims in `shim/` + an SDL2 frontend; the exported package folder acts as the SD card. TurtleStudio's Play tab (`play_widget.py` + `player.py`) exports to a temp dir and runs it; PC export (`pc_export.py`) bundles the binary (renamed, opens `game/` next to itself when run without args) with the package. Linux AppImage export (`appimage_export.py`) needs the portable build (`portable/build_portable_linux.sh`: static SDL2 + Ubuntu 20.04 container) and the pinned runtime (`portable/fetch_appimage_tools.sh`); it is assembled as runtime + `mksquashfs` image, no appimagetool. Windows export (`export_windows_package`) works from Linux with `portable/build_windows.sh` (MinGW-w64 in a container, static SDL2 + runtime, single `.exe`); verify with wine + `SDL_VIDEODRIVER=dummy`. `--embed` (pc/windows) appends the package to the executable (`TURTLPAK` footer, see `shim/host_platform.h`; reader in `host_platform.cpp`, served from memory by `shim/SD.h`); load order: folder argument > embedded game > `game/` next to the binary. Firmware code must keep compiling here: anything ESP32-only goes behind `#if defined(ESP32) || defined(ESP_PLATFORM)` or into the shims.
 ```bash
 cd firmware/TurtlePlayerPC && cmake -S . -B build && cmake --build build -j
 ./build/turtleplayer path/to/exported/package   # SDL_VIDEODRIVER=dummy + --hold/--exit-after/--screenshot for headless tests

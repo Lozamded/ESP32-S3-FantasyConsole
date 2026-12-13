@@ -1,0 +1,13 @@
+# Entorno de compilacion del player portable: Ubuntu 20.04 (glibc 2.31). Un binario compilado
+# aca corre en cualquier distro con glibc >= 2.31 (Ubuntu 20.04+, Debian 11+, Fedora 32+...).
+# Lo usa build_portable_linux.sh; no hace falta construirlo a mano.
+FROM docker.io/library/ubuntu:20.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential cmake ca-certificates pkg-config binutils \
+      libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev \
+      libxss-dev libxinerama-dev libxkbcommon-dev \
+      libwayland-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev \
+      libdrm-dev libgbm-dev libpulse-dev libasound2-dev libudev-dev libdbus-1-dev \
+    && rm -rf /var/lib/apt/lists/*

@@ -11,6 +11,9 @@ __pycache__/
 # Exported SD packages (`turtlestudio build` / Build dialog output) -- generated,
 # not source; see spec/turtlecart-v0.md and build.py.
 exampleprojects/*/build/
+exampleprojects/*/build_pc/
+exampleprojects/*/build_appimage/
+exampleprojects/*/build_windows/
 
 # OS/editor cruft
 .DS_Store

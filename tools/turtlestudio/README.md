@@ -72,7 +72,7 @@ PYTHONPATH=src python3 -m turtlestudio build src/game.lua --entry main.lua -o ca
 
 ```bash
 PYTHONPATH=src python3 -m turtlestudio project init path/to/project [--name X] [--force]
-PYTHONPATH=src python3 -m turtlestudio project export path/to/project [-o build_dir] [--scene ID] [--no-clean]   # SD package, same as the Export tab
+PYTHONPATH=src python3 -m turtlestudio project export path/to/project [-o out_dir] [--scene ID] [--no-clean] [--target sd|pc|appimage|windows] [--embed]   # same as the Export tab
 ```
 
 ### Help
@@ -89,6 +89,29 @@ PYTHONPATH=src python3 -m turtlestudio --help
 
 The first time, click **Build player** in the Play tab: it compiles the player with CMake (needs CMake, a C++17 compiler and the SDL2 development package). To use a `turtleplayer` built elsewhere, put it on `PATH` or set `TURTLESTUDIO_PLAYER=/path/to/turtleplayer`.
 
+
+### Export to PC
+
+In the **Export** tab, set **Target** to **PC** to get a folder that plays on this system without TurtleStudio (default `<project>/build_pc/`): the player renamed after the project (`short_name`, else `name`), the usual SD package in `game/`, and a `README.txt` with controls. Zip it and share it; the receiver opens the executable (needs SDL2 installed on Linux/macOS; on Windows the DLLs are copied alongside). It only targets the OS TurtleStudio runs on, since it bundles the `turtleplayer` built there. CLI: `turtlestudio project export <project> --target pc [-o folder]`.
+
+### Export to Linux AppImage
+
+**Target → Linux AppImage** writes a single `<project>/build_appimage/<game>-x86_64.AppImage` that runs with a double-click on most x86_64 distros (glibc ≥ 2.29, no SDL2 install needed). Put an `icon.png` in the project root to use your own icon. One-time setup (needs podman or docker, and squashfs-tools):
+
+```bash
+firmware/TurtlePlayerPC/portable/build_portable_linux.sh   # portable player, built in an Ubuntu 20.04 container
+firmware/TurtlePlayerPC/portable/fetch_appimage_tools.sh   # pinned AppImage runtime
+```
+
+With the portable player built, the PC folder export uses it too (no SDL2 needed on the player's machine). CLI: `--target appimage`.
+
+### Export to Windows (from Linux)
+
+**Target → Windows** writes `<project>/build_windows/<game>/` (`<game>.exe` + `game/` + README) and `<game>-windows.zip` to share: unzip on Windows and double-click the `.exe`, nothing to install. One-time setup (needs podman or docker): `firmware/TurtlePlayerPC/portable/build_windows.sh`, which cross-compiles a single static `turtleplayer.exe` with MinGW. CLI: `--target windows`.
+
+### Single-file executable
+
+For the PC and Windows targets, **Embed the game in the executable** (`--embed`) appends the game package to the player itself: no `game/` folder, the executable is the only file to share (the Windows zip then holds just the `.exe` + README). Players built before this feature can't read it; the export says so and asks you to rebuild them.
 ---
 
 ## Lua bytecode export (optional)

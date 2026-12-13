@@ -1,1 +1,4 @@
 build/
+build-portable/
+portable/tools/
+build-windows/

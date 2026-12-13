@@ -314,6 +314,25 @@ build.unknown_scene_msg,La escena {scene} no existe en el proyecto.,Scene {scene
 build.lua_notes_header,Avisos de scripts Lua:,Lua script notes:
 build.verify_failed_header,Verificacion: {n} problema(s):,Verification: {n} problem(s):
 build.verify_ok,Verificacion: OK (referencias y sidecars coherentes).,Verification: OK (refs and sidecars consistent).
+build.target_label,Destino:,Target:
+build.target_sd,Consola (microSD),Console (microSD)
+build.target_pc,PC ({platform}),PC ({platform})
+build.target_tip,"Consola: paquete para copiar a la raíz de la microSD. PC: carpeta jugable en este sistema (el mismo paquete + turtleplayer), lista para comprimir y compartir.","Console: package to copy to the microSD root. PC: a folder playable on this system (the same package + turtleplayer), ready to zip and share."
+build.pc_export_ok,Export a PC listo en {folder}: abre {exe} para jugar (README.txt incluido).,PC export ready in {folder}: open {exe} to play (README.txt included).
+build.pc_export_embedded_ok,"Export a PC listo en {folder}: {exe} lleva el juego dentro, es lo único que hay que compartir.","PC export ready in {folder}: {exe} has the game inside, it's the only file to share."
+build.pc_player_missing,Falta turtleplayer: compílalo en la pestaña Jugar («Compilar player») antes de exportar a PC.,turtleplayer not found: build it in the Play tab (“Build player”) before exporting to PC.
+build.target_appimage,"Linux AppImage (un archivo, casi cualquier distro)","Linux AppImage (one file, most distros)"
+build.appimage_export_ok,"AppImage listo: {file} ({mib} MiB, escena inicial {scene}). Se juega con doble clic en Linux x86_64 (glibc ≥ 2.29); no hace falta instalar SDL2.","AppImage ready: {file} ({mib} MiB, start scene {scene}). Double-click to play on Linux x86_64 (glibc ≥ 2.29); no SDL2 install needed."
+build.appimage_linux_only,El export AppImage solo funciona en Linux x86_64.,AppImage export only works on Linux x86_64.
+build.appimage_player_missing,Falta el turtleplayer portable. Compílalo una vez con {script} (requiere podman o docker).,The portable turtleplayer is missing. Build it once with {script} (requires podman or docker).
+build.appimage_runtime_missing,Falta el runtime de AppImage. Descárgalo una vez con {script}.,The AppImage runtime is missing. Download it once with {script}.
+build.appimage_mksquashfs_missing,Falta mksquashfs: instala el paquete squashfs-tools de tu distribución.,mksquashfs is missing: install your distribution's squashfs-tools package.
+build.target_windows,Windows (carpeta + .zip),Windows (folder + .zip)
+build.windows_export_ok,Export a Windows listo: {zip}. Descomprímelo en Windows y abre {exe} (no hace falta instalar nada).,Windows export ready: {zip}. Unzip it on Windows and open {exe} (nothing to install).
+build.windows_player_missing,Falta turtleplayer.exe. Compílalo una vez con {script} (requiere podman o docker).,turtleplayer.exe is missing. Build it once with {script} (requires podman or docker).
+build.embed_checkbox,Meter el juego dentro del ejecutable,Embed the game in the executable
+build.embed_tip,PC / Windows: un solo archivo para compartir (sin carpeta game/ al lado).,PC / Windows: a single file to share (no game/ folder next to it).
+build.embed_player_too_old,El player {player} no sabe leer juegos embebidos: vuelve a compilarlo.,The player {player} can't read embedded games: rebuild it.
 play.scene_label,Escena inicial:,Start scene:
 play.play_button,Jugar,Play
 play.play_tip,"Exporta el proyecto guardado y lo corre en una ventana aparte. Si ya está corriendo, lo reinicia con los últimos cambios guardados.","Exports the saved project and runs it in a separate window. If it is already running, restarts it with the latest saved changes."

@@ -120,6 +120,14 @@ class PlayWidget(QWidget):
         self.scene_combo.blockSignals(False)
         self._update_state()
 
+    def _project_name(self) -> str | None:
+        try:
+            data = json.loads(manifest_path(self.project_root).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        name = str(data.get("name", "") or "").strip() if isinstance(data, dict) else ""
+        return name or None
+
     # -- state ------------------------------------------------------
 
     def is_running(self) -> bool:
@@ -193,7 +201,7 @@ class PlayWidget(QWidget):
             for err in result.verify_errors:
                 self._log(f"  - {err}")
 
-        cmd = player.player_command(exe, result.package.package_dir)
+        cmd = player.player_command(exe, result.package.package_dir, title=self._project_name())
         self._log(tr("play.started", cmd=" ".join(cmd)))
         game = QProcess(self)
         game.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)

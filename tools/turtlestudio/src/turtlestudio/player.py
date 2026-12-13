@@ -67,9 +67,90 @@ def player_build_commands() -> list[list[str]] | None:
     ]
 
 
-def player_command(player: Path, package_dir: Path, *, scale: int | None = None) -> list[str]:
+def player_command(
+    player: Path, package_dir: Path, *, scale: int | None = None, title: str | None = None
+) -> list[str]:
     """Linea de comandos para correr un paquete exportado (carpeta con main.turtlecart)."""
     cmd = [str(player), str(package_dir)]
     if scale is not None:
         cmd += ["--scale", str(scale)]
+    if title:
+        cmd += ["--title", title]
     return cmd
+
+
+# -- export AppImage (Linux) ---------------------------------------------------------------
+# Binario portable: compilado con TURTLE_PORTABLE=ON en un contenedor con glibc vieja
+# (firmware/TurtlePlayerPC/portable/build_portable_linux.sh). Es el que va dentro del AppImage.
+PORTABLE_PLAYER_ENV_VAR = "TURTLESTUDIO_PORTABLE_PLAYER"
+PORTABLE_BUILD_DIR_NAME = "build-portable"
+APPIMAGE_RUNTIME_ENV_VAR = "TURTLESTUDIO_APPIMAGE_RUNTIME"
+APPIMAGE_RUNTIME_NAME = "runtime-x86_64"
+
+
+def portable_build_script() -> Path | None:
+    src = player_source_dir()
+    script = src / "portable" / "build_portable_linux.sh" if src is not None else None
+    return script if script is not None and script.is_file() else None
+
+
+def appimage_fetch_script() -> Path | None:
+    src = player_source_dir()
+    script = src / "portable" / "fetch_appimage_tools.sh" if src is not None else None
+    return script if script is not None and script.is_file() else None
+
+
+def find_portable_player() -> Path | None:
+    """turtleplayer portable: $TURTLESTUDIO_PORTABLE_PLAYER o el de build-portable/ del repo."""
+    env = os.environ.get(PORTABLE_PLAYER_ENV_VAR, "").strip()
+    if env:
+        p = Path(env).expanduser()
+        return p if p.is_file() else None
+    src = player_source_dir()
+    if src is None:
+        return None
+    p = src / PORTABLE_BUILD_DIR_NAME / "turtleplayer"
+    return p if p.is_file() else None
+
+
+def find_appimage_runtime() -> Path | None:
+    """Runtime type2 de AppImage: $TURTLESTUDIO_APPIMAGE_RUNTIME o portable/tools/ del repo."""
+    env = os.environ.get(APPIMAGE_RUNTIME_ENV_VAR, "").strip()
+    if env:
+        p = Path(env).expanduser()
+        return p if p.is_file() else None
+    src = player_source_dir()
+    if src is None:
+        return None
+    p = src / "portable" / "tools" / APPIMAGE_RUNTIME_NAME
+    return p if p.is_file() else None
+
+
+# -- export Windows ------------------------------------------------------------------------
+# turtleplayer.exe compilado desde Linux con MinGW (firmware/TurtlePlayerPC/portable/
+# build_windows.sh): SDL2 y runtime estaticos, un solo .exe sin DLLs. En un TurtleStudio que
+# corre en Windows tambien sirve el turtleplayer.exe nativo (find_player).
+WINDOWS_PLAYER_ENV_VAR = "TURTLESTUDIO_WINDOWS_PLAYER"
+WINDOWS_BUILD_DIR_NAME = "build-windows"
+
+
+def windows_build_script() -> Path | None:
+    src = player_source_dir()
+    script = src / "portable" / "build_windows.sh" if src is not None else None
+    return script if script is not None and script.is_file() else None
+
+
+def find_windows_player() -> Path | None:
+    """turtleplayer.exe: $TURTLESTUDIO_WINDOWS_PLAYER, el de build-windows/ o (en Windows) el nativo."""
+    env = os.environ.get(WINDOWS_PLAYER_ENV_VAR, "").strip()
+    if env:
+        p = Path(env).expanduser()
+        return p if p.is_file() else None
+    src = player_source_dir()
+    if src is not None:
+        p = src / WINDOWS_BUILD_DIR_NAME / "turtleplayer.exe"
+        if p.is_file():
+            return p
+    if sys.platform == "win32":
+        return find_player()
+    return None

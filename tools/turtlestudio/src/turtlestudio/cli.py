@@ -32,20 +32,33 @@ def _cmd_project_init(args: argparse.Namespace) -> int:
 
 
 def _cmd_project_export(args: argparse.Namespace) -> int:
+    from turtlestudio.appimage_export import export_appimage
     from turtlestudio.build import export_project_package
+    from turtlestudio.pc_export import export_pc_package, export_windows_package
 
+    export = {
+        "sd": export_project_package,
+        "pc": export_pc_package,
+        "appimage": export_appimage,
+        "windows": export_windows_package,
+    }[args.target]
+    if args.embed and args.target not in ("pc", "windows"):
+        print("Error: --embed solo sirve con --target pc o windows", file=sys.stderr)
+        return 2
     try:
-        result = export_project_package(
+        result = export(
             args.path,
             args.output,
             initial_scene=args.scene,
             clean=not args.no_clean,
+            **({"embed": True} if args.embed else {}),
         )
     except (ValueError, OSError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
     print("\n".join(result.log_lines()))
-    return 1 if result.verify_errors else 0
+    game = result.game if args.target in ("pc", "windows") else result
+    return 1 if game.verify_errors else 0
 
 
 def _cmd_build(args: argparse.Namespace) -> int:
@@ -178,7 +191,16 @@ def main() -> None:
         "--output",
         type=Path,
         default=None,
-        help="Carpeta del paquete (por defecto: <proyecto>/build)",
+        help="Carpeta de salida (por defecto: <proyecto>/build, build_pc, build_appimage o build_windows "
+        "segun --target)",
+    )
+    p_export.add_argument(
+        "--target",
+        choices=("sd", "pc", "appimage", "windows"),
+        default="sd",
+        help="sd: paquete para la microSD de la consola; pc: carpeta jugable en este sistema "
+        "(paquete + turtleplayer); appimage: un .AppImage para casi cualquier Linux x86_64; "
+        "windows: carpeta + .zip para Windows (desde cualquier sistema)",
     )
     p_export.add_argument(
         "--scene",
@@ -190,6 +212,11 @@ def main() -> None:
         "--no-clean",
         action="store_true",
         help="No borrar la carpeta de salida antes de exportar",
+    )
+    p_export.add_argument(
+        "--embed",
+        action="store_true",
+        help="pc/windows: meter el juego dentro del ejecutable (un solo archivo, sin game/)",
     )
     p_export.set_defaults(func=_cmd_project_export)
 

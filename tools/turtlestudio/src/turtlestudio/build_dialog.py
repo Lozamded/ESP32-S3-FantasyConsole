@@ -31,6 +31,27 @@ from turtlestudio.build import (
     format_cart_package_log,
 )
 from turtlestudio.i18n import tr
+from turtlestudio.appimage_export import (
+    DEFAULT_APPIMAGE_EXPORT_DIR_NAME,
+    appimage_supported_here,
+    export_appimage,
+)
+from turtlestudio.pc_export import (
+    DEFAULT_PC_EXPORT_DIR_NAME,
+    DEFAULT_WINDOWS_EXPORT_DIR_NAME,
+    export_pc_package,
+    export_windows_package,
+    host_os,
+    platform_label,
+)
+
+# Export target -> (exporter, default output folder name under the project).
+_TARGETS = {
+    "sd": (export_project_package, DEFAULT_PACKAGE_DIR_NAME),
+    "pc": (export_pc_package, DEFAULT_PC_EXPORT_DIR_NAME),
+    "appimage": (export_appimage, DEFAULT_APPIMAGE_EXPORT_DIR_NAME),
+    "windows": (export_windows_package, DEFAULT_WINDOWS_EXPORT_DIR_NAME),
+}
 from turtlestudio.project import manifest_path
 from turtlestudio.engine_ui import InspectorPage, bar_frame, engine_splitter, inspector_panel, side_panel
 from turtlestudio.theme import compact
@@ -148,7 +169,7 @@ class BuildDialogWidget(QWidget):
         self.combo_scene.setCurrentIndex(max(0, idx))
         self.combo_scene.blockSignals(False)
         if not self.edit_output.text().strip():
-            self.edit_output.setText(str(self.project_root / DEFAULT_PACKAGE_DIR_NAME))
+            self.edit_output.setText(str(self._default_output(self._target())))
         self._load_global_vars_ui(data.get("global_vars", []))
         self.log.clear()
 
@@ -204,6 +225,20 @@ class BuildDialogWidget(QWidget):
         self.btn_browse = QPushButton(tr("build.browse"))
         self.btn_browse.clicked.connect(self._action_browse_output)
         out_row.addWidget(self.btn_browse)
+        self.combo_target = QComboBox()
+        self.combo_target.addItem(tr("build.target_sd"), "sd")
+        self.combo_target.addItem(tr("build.target_pc", platform=platform_label()), "pc")
+        if appimage_supported_here():
+            self.combo_target.addItem(tr("build.target_appimage"), "appimage")
+        if host_os() != "windows":  # on Windows, "PC" already is the Windows export
+            self.combo_target.addItem(tr("build.target_windows"), "windows")
+        self.combo_target.setToolTip(tr("build.target_tip"))
+        self.combo_target.currentIndexChanged.connect(self._on_target_changed)
+        form.addRow(tr("build.target_label"), self.combo_target)
+        self.chk_embed = QCheckBox(tr("build.embed_checkbox"))
+        self.chk_embed.setToolTip(tr("build.embed_tip"))
+        form.addRow("", self.chk_embed)
+        self.chk_embed.setEnabled(self._target() in ("pc", "windows"))
         form.addRow(tr("build.output_label"), out_row)
         self.combo_scene = QComboBox()
         form.addRow(tr("build.initial_scene_label"), self.combo_scene)
@@ -343,8 +378,24 @@ class BuildDialogWidget(QWidget):
         if path:
             self.edit_output.setText(path)
 
+    def _target(self) -> str:
+        return self.combo_target.currentData() or "sd"
+
+    def _default_output(self, target: str) -> Path:
+        return self.project_root / _TARGETS[target][1]
+
+    def _on_target_changed(self) -> None:
+        # Swap the output folder only while it is still the other target's default, so a PC
+        # export never overwrites the SD package (or vice versa) by accident.
+        target = self._target()
+        current = self.edit_output.text().strip()
+        defaults = {self._default_output(t) for t in _TARGETS if t != target}
+        if not current or Path(current) in defaults:
+            self.edit_output.setText(str(self._default_output(target)))
+        self.chk_embed.setEnabled(target in ("pc", "windows"))
+
     def _action_open_folder(self) -> None:
-        folder = Path(self.edit_output.text().strip() or str(self.project_root / DEFAULT_PACKAGE_DIR_NAME))
+        folder = Path(self.edit_output.text().strip() or str(self._default_output(self._target())))
         folder.mkdir(parents=True, exist_ok=True)
         if sys.platform == "win32":
             subprocess.Popen(["explorer", str(folder)])
@@ -355,14 +406,17 @@ class BuildDialogWidget(QWidget):
 
     def _action_export(self) -> None:
         self.log.clear()
-        output_text = self.edit_output.text().strip() or str(self.project_root / DEFAULT_PACKAGE_DIR_NAME)
+        target = self._target()
+        output_text = self.edit_output.text().strip() or str(self._default_output(target))
+        export = _TARGETS[target][0]
         try:
-            result = export_project_package(
+            exported = export(
                 self.project_root,
                 Path(output_text),
                 initial_scene=self.combo_scene.currentText().strip() or None,
                 global_vars=self._collect_global_vars(),
                 clean=self.chk_clean.isChecked(),
+                **({"embed": self.chk_embed.isChecked()} if target in ("pc", "windows") else {}),
             )
         except ProjectExportError as e:
             QMessageBox.warning(self, tr("build.export_error_title"), tr(e.key, **e.params))
@@ -372,7 +426,16 @@ class BuildDialogWidget(QWidget):
             self._append_log(f"ERROR: {e}")
             return
 
-        self._append_log(format_cart_package_log(result.package, initial_scene=result.initial_scene))
+        if target == "appimage":
+            # The game package was packed into the AppImage (its temp folder is gone).
+            result = exported
+        elif target in ("pc", "windows"):
+            # Summary taken at export time: with embed the package temp folder is gone.
+            result = exported.game
+            self._append_log(exported.package_summary)
+        else:
+            result = exported
+            self._append_log(format_cart_package_log(result.package, initial_scene=result.initial_scene))
         if result.lua_export_notes:
             self._append_log(tr("build.lua_notes_header"))
             for note in result.lua_export_notes:
@@ -383,3 +446,27 @@ class BuildDialogWidget(QWidget):
                 self._append_log(f"  - {e}")
         else:
             self._append_log(tr("build.verify_ok"))
+        if target == "appimage":
+            self._append_log("")
+            self._append_log(
+                tr(
+                    "build.appimage_export_ok",
+                    file=exported.appimage,
+                    mib=f"{exported.appimage.stat().st_size / (1024 * 1024):.1f}",
+                    scene=exported.initial_scene,
+                )
+            )
+        if target == "pc":
+            self._append_log("")
+            self._append_log(
+                tr(
+                    "build.pc_export_embedded_ok" if exported.embedded else "build.pc_export_ok",
+                    folder=exported.output_dir,
+                    exe=exported.executable.name,
+                )
+            )
+        elif target == "windows":
+            self._append_log("")
+            self._append_log(
+                tr("build.windows_export_ok", zip=exported.archive, exe=exported.executable.name)
+            )

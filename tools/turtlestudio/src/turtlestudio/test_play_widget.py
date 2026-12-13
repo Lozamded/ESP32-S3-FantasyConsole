@@ -111,6 +111,7 @@ class PlayWidgetTests(unittest.TestCase):
             "import sys, pathlib\n"
             "pkg = pathlib.Path(sys.argv[1])\n"
             "print('cart:', (pkg / 'main.turtlecart').is_file())\n"
+            "print('title:', sys.argv[sys.argv.index('--title') + 1])\n"
             "print('scene:', [l for l in (pkg / 'main.turtlecart').read_text().splitlines()"
             " if l.startswith('INITIAL_SCENE:')][0])\n",
         )
@@ -121,6 +122,7 @@ class PlayWidgetTests(unittest.TestCase):
         self._wait(lambda: w._game is None)
         text = w.console.toPlainText()
         self.assertIn("cart: True", text)
+        self.assertIn("title: Demo Platformer", text)
         self.assertIn("scene: INITIAL_SCENE:intro", text)
         from turtlestudio.i18n import tr
 

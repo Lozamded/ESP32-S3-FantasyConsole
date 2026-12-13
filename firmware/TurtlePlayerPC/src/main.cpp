@@ -2,7 +2,12 @@
 // SDL2 hace de pantalla (framebuffer 164x124 escalado) y de botones (teclado / mando); la
 // carpeta del paquete exportado (build/) hace de microSD.
 //
-//   turtleplayer <carpeta_del_paquete> [--scale N]
+//   turtleplayer [carpeta_del_paquete] [--scale N] [--title TEXTO]
+//
+// Sin carpeta usa el juego embebido al final del propio ejecutable (export con "embeber"), o si
+// no hay, `game/` junto al ejecutable: asi quedan los exports a PC/Windows de TurtleStudio, que
+// se abren con doble clic. Titulo de ventana: --title, si no la primera linea de
+// <paquete>/title.txt (lo escribe el export a PC), si no "TurtlePlayer".
 //
 // Opciones para pruebas automaticas (sin teclado ni pantalla, p. ej. SDL_VIDEODRIVER=dummy):
 //   --exit-after MS        sale sola tras MS milisegundos
@@ -14,7 +19,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
+#include "SD.h"
 #include "host_platform.h"
 #include "turtle_gpu.h"
 #include "turtle_input.h"
@@ -206,11 +213,34 @@ void delay_hook() {
   if (!g_running) std::exit(0);
 }
 
+constexpr const char* kDefaultGameDir = "game";
+
+std::string default_package_dir() {
+  char* base = SDL_GetBasePath();  // carpeta del ejecutable, con separador final
+  std::string dir = base ? std::string(base) + kDefaultGameDir : std::string(kDefaultGameDir);
+  SDL_free(base);
+  return dir;
+}
+
+/** Primera linea de /title.txt del paquete montado (carpeta o juego embebido), o "". */
+std::string title_from_package() {
+  std::string title;
+  File f = SD.open("/title.txt", FILE_READ);
+  if (!f) return title;
+  int c;
+  while ((c = f.read()) >= 0 && c != '\n' && c != '\r' && title.size() < 128) {
+    title += static_cast<char>(c);
+  }
+  f.close();
+  return title;
+}
+
 void usage(const char* argv0) {
   fprintf(stderr,
-          "Uso: %s <carpeta_del_paquete> [--scale N] [--exit-after MS] [--screenshot F.bmp]\n"
-          "       [--hold BTN:DESDE_MS:HASTA_MS ...]\n"
-          "  La carpeta es la exportada por TurtleStudio (main.turtlecart + studio/ + ...).\n"
+          "Uso: %s [carpeta_del_paquete] [--scale N] [--title TEXTO] [--exit-after MS]\n"
+          "       [--screenshot F.bmp] [--hold BTN:DESDE_MS:HASTA_MS ...]\n"
+          "  La carpeta es la exportada por TurtleStudio (main.turtlecart + studio/ + ...);\n"
+          "  por defecto, game/ junto al ejecutable.\n"
           "Teclas: flechas, Z/X/C/V = A/B/C/D, Enter = START, Retroceso = BACK, A/S = L/R,\n"
           "        F11 = pantalla completa, Esc = salir.\n",
           argv0);
@@ -219,13 +249,16 @@ void usage(const char* argv0) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  const char* package_dir = nullptr;
+  const char* package_arg = nullptr;
+  const char* title_arg = nullptr;
   int scale = 4;
   long exit_after_ms = -1;
   const char* screenshot = nullptr;
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--scale") == 0 && i + 1 < argc) {
       scale = atoi(argv[++i]);
+    } else if (strcmp(argv[i], "--title") == 0 && i + 1 < argc) {
+      title_arg = argv[++i];
     } else if (strcmp(argv[i], "--exit-after") == 0 && i + 1 < argc) {
       exit_after_ms = atol(argv[++i]);
     } else if (strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
@@ -238,25 +271,29 @@ int main(int argc, char** argv) {
     } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
       usage(argv[0]);
       return 0;
-    } else if (!package_dir) {
-      package_dir = argv[i];
+    } else if (!package_arg && argv[i][0] != '-') {
+      package_arg = argv[i];
     } else {
       usage(argv[0]);
       return 2;
     }
   }
-  if (!package_dir) {
-    usage(argv[0]);
-    return 2;
-  }
   if (scale < 1) scale = 1;
-  host_set_sd_root(package_dir);
+  // Origen del juego: carpeta pasada por argumento > juego embebido en el ejecutable > game/
+  // junto al ejecutable.
+  if (package_arg) {
+    host_set_sd_root(package_arg);
+  } else if (!host_mount_embedded_game()) {
+    host_set_sd_root(default_package_dir().c_str());
+  }
+  std::string title = title_arg ? title_arg : title_from_package();
+  if (title.empty()) title = "TurtlePlayer";
 
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
     fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
     return 1;
   }
-  g_window = SDL_CreateWindow("TurtlePlayer", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+  g_window = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                               kW * scale, kH * scale, SDL_WINDOW_RESIZABLE);
   g_renderer = g_window ? SDL_CreateRenderer(g_window, -1, 0) : nullptr;
   g_texture = g_renderer ? SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ARGB8888,
